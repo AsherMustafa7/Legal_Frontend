@@ -282,9 +282,21 @@ export default function PdfExtractorStudio({
                     {result.court_level}
                   </span>
                   {result.saved_case_id && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-950/70 text-emerald-300 border border-emerald-700">
+                    <span
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold border ${
+                        result.dedup_action === 'duplicate_skipped'
+                          ? 'bg-amber-950/70 text-amber-300 border-amber-700'
+                          : result.dedup_action === 'enriched'
+                            ? 'bg-sky-950/70 text-sky-300 border-sky-700'
+                            : 'bg-emerald-950/70 text-emerald-300 border-emerald-700'
+                      }`}
+                    >
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      Saved (ID #{result.saved_case_id})
+                      {result.dedup_action === 'duplicate_skipped'
+                        ? `Duplicate Skipped (Case #${result.saved_case_id} via ${result.dedup_match_layer})`
+                        : result.dedup_action === 'enriched'
+                          ? `Enriched Case #${result.saved_case_id} (via ${result.dedup_match_layer})`
+                          : `Saved New Case #${result.saved_case_id}`}
                     </span>
                   )}
                 </div>

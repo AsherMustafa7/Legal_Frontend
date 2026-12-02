@@ -51,6 +51,27 @@ export interface MapCasesResponse {
   points: MapCasePoint[]
 }
 
+export interface SemanticClusterBubble {
+  key: string
+  level: 'state' | 'district'
+  label: string
+  state: string
+  district: string | null
+  latitude: number
+  longitude: number
+  count: number
+  dominant_crime: string
+  dominant_crime_display: string
+  color: string
+}
+
+export interface SemanticClustersResponse {
+  level: 'state' | 'district'
+  total_cases: number
+  num_clusters: number
+  clusters: SemanticClusterBubble[]
+}
+
 export interface IpcBnsMapping {
   ipc: string
   bns: string
@@ -173,6 +194,8 @@ export interface ClusterProjectionResponse {
 
 export interface ExtractionResult {
   saved_case_id: number | null
+  dedup_action?: 'inserted' | 'enriched' | 'duplicate_skipped' | null
+  dedup_match_layer?: string | null
   file_name: string
   court_level: string
   court_name: string
@@ -248,6 +271,18 @@ export const api = {
       }
     })
     return fetchJson<{ states: StateChoroplethRow[] }>(`/api/map/choropleth?${sp.toString()}`)
+  },
+  getMapClusters: (params: Record<string, string | number | string[] | undefined>) => {
+    const sp = new URLSearchParams()
+    Object.entries(params).forEach(([k, v]) => {
+      if (v === undefined || v === '' || v === 'all') return
+      if (Array.isArray(v)) {
+        v.forEach((item) => sp.append(k, item))
+      } else {
+        sp.set(k, String(v))
+      }
+    })
+    return fetchJson<SemanticClustersResponse>(`/api/map/clusters?${sp.toString()}`)
   },
   getCaseDetail: (id: number) => fetchJson<CaseDetail>(`/api/cases/${id}`),
   getRegionalInsights: (courtLevel?: string, state?: string) => {
