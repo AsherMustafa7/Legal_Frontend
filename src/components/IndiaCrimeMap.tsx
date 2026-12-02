@@ -20,6 +20,8 @@ import {
   Building2,
   AlertTriangle,
   ZoomIn,
+  SlidersHorizontal,
+  X,
 } from 'lucide-react'
 import {
   api,
@@ -98,11 +100,25 @@ function MapViewportController({
 
   useEffect(() => {
     emit()
-  }, [emit])
+    const timer = window.setTimeout(() => {
+      map.invalidateSize()
+      emit()
+    }, 150)
+    const onResize = () => {
+      map.invalidateSize()
+      emit()
+    }
+    window.addEventListener('resize', onResize)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('resize', onResize)
+    }
+  }, [emit, map])
 
   useEffect(() => {
     if (!selectedState || selectedState === 'all') {
-      map.setView([22.4, 80.5], 5, { animate: true })
+      const defaultZoom = window.innerWidth < 640 ? 4 : 5
+      map.setView([22.4, 80.5], defaultZoom, { animate: true })
     }
   }, [selectedState, map])
 
@@ -124,9 +140,11 @@ export default function IndiaCrimeMap({ filtersMeta }: IndiaCrimeMapProps) {
   const [loading, setLoading] = useState(true)
 
   // Live Zoom & Viewport for Semantic Zoom
-  const [mapZoom, setMapZoom] = useState<number>(5)
+  const initialZoom = typeof window !== 'undefined' && window.innerWidth < 640 ? 4 : 5
+  const [mapZoom, setMapZoom] = useState<number>(initialZoom)
   const [viewportBounds, setViewportBounds] = useState<ViewportBounds | null>(null)
   const [flyTarget, setFlyTarget] = useState<{ lat: number; lon: number; zoom: number } | null>(null)
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
 
   // Filters
   const [courtLevel, setCourtLevel] = useState<string>('all')
@@ -396,22 +414,53 @@ export default function IndiaCrimeMap({ filtersMeta }: IndiaCrimeMapProps) {
       .slice(0, 8)
   }, [points])
 
+  const activeFilterCount =
+    (courtLevel !== 'all' ? 1 : 0) +
+    (courtName !== 'all' ? 1 : 0) +
+    (selectedState !== 'all' ? 1 : 0) +
+    selectedCrimes.length +
+    (ipcSection.trim() ? 1 : 0) +
+    (yearFrom.trim() ? 1 : 0) +
+    (yearTo.trim() ? 1 : 0) +
+    (search.trim() ? 1 : 0)
+
   return (
-    <div className="flex flex-col lg:flex-row h-[calc(100vh-4rem)] overflow-hidden">
-      {/* Left Filter Sidebar */}
-      <aside className="w-full lg:w-84 xl:w-92 bg-slate-900/95 border-r border-slate-800 flex flex-col overflow-hidden shrink-0">
+    <div className="relative flex flex-col lg:flex-row h-[calc(100dvh-4rem)] min-h-[500px] overflow-hidden">
+      {/* Mobile Backdrop for Slide-Over Filter Drawer */}
+      {mobileFiltersOpen && (
+        <div
+          onClick={() => setMobileFiltersOpen(false)}
+          className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs z-[1050] lg:hidden"
+        />
+      )}
+
+      {/* Left Filter Sidebar (Permanent on Desktop, Slide-Over Drawer on Mobile/Tablet) */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-[1100] w-[88vw] max-w-sm bg-slate-900/98 backdrop-blur-xl border-r border-slate-800 flex flex-col overflow-hidden shrink-0 transform transition-transform duration-200 ease-out lg:static lg:z-auto lg:w-84 xl:w-92 lg:translate-x-0 lg:bg-slate-900/95 ${
+          mobileFiltersOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
+        }`}
+      >
         <div className="p-4 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Filter className="w-4 h-4 text-indigo-400" />
             <h2 className="text-sm font-bold text-slate-100">Geospatial Filters</h2>
           </div>
-          <button
-            onClick={resetFilters}
-            className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-white px-2 py-1 rounded-md hover:bg-slate-800 transition-colors"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            Reset
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={resetFilters}
+              className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-white px-2 py-1 rounded-md hover:bg-slate-800 transition-colors"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Reset
+            </button>
+            <button
+              onClick={() => setMobileFiltersOpen(false)}
+              className="lg:hidden inline-flex items-center justify-center p-1.5 rounded-md text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
+              aria-label="Close filters"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-5">
@@ -697,20 +746,32 @@ export default function IndiaCrimeMap({ filtersMeta }: IndiaCrimeMapProps) {
       </aside>
 
       {/* Main Interactive India Map Canvas */}
-      <main className="flex-1 relative bg-slate-950">
+      <main className="flex-1 min-h-0 w-full h-full relative bg-slate-950">
         {/* Top Floating Status Bar */}
         <div className="absolute top-3 left-3 right-3 z-[800] pointer-events-none flex flex-wrap items-center justify-between gap-2">
-          <div className="pointer-events-auto flex items-center gap-3 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-xl px-4 py-2 shadow-xl">
-            <div className="flex items-center gap-2">
-              <MapPin className="w-4 h-4 text-rose-400" />
-              <span className="text-xs text-slate-300">
-                Matching:{' '}
+          <div className="pointer-events-auto flex flex-wrap items-center gap-2 sm:gap-3 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-xl px-2.5 sm:px-4 py-1.5 sm:py-2 shadow-xl">
+            <button
+              onClick={() => setMobileFiltersOpen(true)}
+              className="lg:hidden inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              Filters
+              {activeFilterCount > 0 && (
+                <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-white/20 text-[10px] font-bold">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <MapPin className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-rose-400" />
+              <span className="text-[11px] sm:text-xs text-slate-300">
+                <span className="hidden sm:inline">Matching: </span>
                 <strong className="text-white font-bold">{totalMatching.toLocaleString()}</strong>{' '}
                 cases
               </span>
             </div>
-            <span className="text-slate-700">|</span>
-            <div className="flex items-center gap-1.5 text-xs text-slate-300">
+            <span className="hidden sm:inline text-slate-700">|</span>
+            <div className="hidden sm:flex items-center gap-1.5 text-xs text-slate-300">
               <Building2 className="w-3.5 h-3.5 text-indigo-400" />
               {layerMode === 'smart' && smartTier !== 'pins' ? (
                 <span>
@@ -724,8 +785,8 @@ export default function IndiaCrimeMap({ filtersMeta }: IndiaCrimeMapProps) {
             </div>
             {layerMode === 'smart' && (
               <>
-                <span className="text-slate-700">|</span>
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-300">
+                <span className="hidden md:inline text-slate-700">|</span>
+                <span className="hidden md:inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-300">
                   <ZoomIn className="w-3.5 h-3.5" />
                   {smartTier === 'state'
                     ? `State Bubbles (z${mapZoom})`
@@ -738,7 +799,7 @@ export default function IndiaCrimeMap({ filtersMeta }: IndiaCrimeMapProps) {
             {loading && (
               <span className="inline-flex items-center gap-1.5 text-xs text-indigo-300 ml-1">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                Updating…
+                <span className="hidden sm:inline">Updating…</span>
               </span>
             )}
           </div>
@@ -761,7 +822,7 @@ export default function IndiaCrimeMap({ filtersMeta }: IndiaCrimeMapProps) {
         {/* Leaflet Map */}
         <MapContainer
           center={[22.4, 80.5]}
-          zoom={5}
+          zoom={initialZoom}
           minZoom={4}
           maxZoom={13}
           preferCanvas={true}

@@ -89,6 +89,10 @@ Slide-over right-hand panel that opens whenever you click any individual case pi
 - **What went wrong:** Right after deploying Vercel for the first time, the live map showed colorful 1–10 bubbles per state (`300 cases`) while localhost showed big red/purple bubbles (`31,996 cases`).
 - **Why it happened:** Not a map bug at all — Neon had just auto-seeded our balanced `300-case` starter sample (~10 cases/state), while localhost had the full `32,910` corpus! The moment we synced all `32,910` cleaned cases into Neon over HTTPS, Vercel matched localhost identically!
 
+### Bug 3: Map Invisible on Mobile Phones (0px Height Squeeze!)
+- **What went wrong:** On desktop (`>= 1024px`), the filter sidebar and map sit side-by-side (`lg:flex-row`). On mobile (`flex-col h-[calc(100vh-4rem)] overflow-hidden`), the `shrink-0` sidebar expanded to fill 100% of the phone screen height, squeezing `<main>` (and Leaflet's `<MapContainer>`) down to `0px`!
+- **How we fixed it (`fix/mobile-responsive-map`):** Turned the filter sidebar into a smooth **slide-over drawer** on mobile/tablet (`< lg`) with a floating **Filters** button (+ active filter count badge) right in the top HUD bar, used `100dvh` height so mobile browser address bars never clip the map, set initial portrait-phone zoom to `4` so all 36 states fit nicely, and added `map.invalidateSize()` on mount + window resize!
+
 ---
 
 ## Try It Yourself!
