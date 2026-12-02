@@ -1,6 +1,15 @@
-import { useEffect, useMemo, useState } from 'react'
-import { MapContainer, TileLayer, GeoJSON, CircleMarker, Tooltip, useMap } from 'react-leaflet'
-import type { Layer, PathOptions } from 'leaflet'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  MapContainer,
+  TileLayer,
+  GeoJSON,
+  CircleMarker,
+  Marker,
+  Tooltip,
+  useMap,
+  useMapEvents,
+} from 'react-leaflet'
+import L, { type Layer, type PathOptions } from 'leaflet'
 import {
   Filter,
   RotateCcw,
@@ -10,11 +19,13 @@ import {
   Loader2,
   Building2,
   AlertTriangle,
+  ZoomIn,
 } from 'lucide-react'
 import {
   api,
   type FiltersMetadata,
   type MapCasePoint,
+  type SemanticClusterBubble,
   type StateChoroplethRow,
 } from '../api/client'
 import CaseDetailDrawer from './CaseDetailDrawer'
@@ -23,26 +34,99 @@ interface IndiaCrimeMapProps {
   filtersMeta: FiltersMetadata | null
 }
 
-type LayerMode = 'both' | 'choropleth' | 'pins' | 'heatmap'
+type LayerMode = 'smart' | 'both' | 'choropleth' | 'pins' | 'heatmap'
 type BasemapMode = 'dark' | 'osm' | 'minimal'
 type MetricMode = 'raw' | 'per_capita'
 
-function FitIndiaView({ selectedState, geoJson }: { selectedState: string; geoJson: GeoJSON.FeatureCollection | null }) {
+interface ViewportBounds {
+  min_lat: number
+  max_lat: number
+  min_lon: number
+  max_lon: number
+}
+
+function makeClusterBubbleIcon(count: number, color: string) {
+  const size = Math.min(54, Math.max(26, Math.round(22 + Math.log10(count + 1) * 10)))
+  const display = count >= 1000 ? `${(count / 1000).toFixed(1)}k` : String(count)
+  return L.divIcon({
+    className: 'nyayageo-cluster-icon',
+    html: `<div style="
+      width:${size}px;
+      height:${size}px;
+      border-radius:9999px;
+      background:${color};
+      color:#ffffff;
+      font-weight:700;
+      font-size:${size > 40 ? 12 : 11}px;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      border:2px solid rgba(255,255,255,0.88);
+      box-shadow:0 6px 18px rgba(0,0,0,0.45);
+      opacity:0.92;
+    ">${display}</div>`,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+  })
+}
+
+function MapViewportController({
+  selectedState,
+  flyTarget,
+  onViewportChange,
+}: {
+  selectedState: string
+  flyTarget: { lat: number; lon: number; zoom: number } | null
+  onViewportChange: (zoom: number, bounds: ViewportBounds) => void
+}) {
   const map = useMap()
+
+  const emit = useCallback(() => {
+    const b = map.getBounds()
+    onViewportChange(map.getZoom(), {
+      min_lat: Number(b.getSouth().toFixed(4)),
+      max_lat: Number(b.getNorth().toFixed(4)),
+      min_lon: Number(b.getWest().toFixed(4)),
+      max_lon: Number(b.getEast().toFixed(4)),
+    })
+  }, [map, onViewportChange])
+
+  useMapEvents({
+    zoomend: emit,
+    moveend: emit,
+  })
+
+  useEffect(() => {
+    emit()
+  }, [emit])
+
   useEffect(() => {
     if (!selectedState || selectedState === 'all') {
       map.setView([22.4, 80.5], 5, { animate: true })
     }
-  }, [selectedState, geoJson, map])
+  }, [selectedState, map])
+
+  useEffect(() => {
+    if (flyTarget) {
+      map.flyTo([flyTarget.lat, flyTarget.lon], flyTarget.zoom, { duration: 0.65 })
+    }
+  }, [flyTarget, map])
+
   return null
 }
 
 export default function IndiaCrimeMap({ filtersMeta }: IndiaCrimeMapProps) {
   const [geoJson, setGeoJson] = useState<GeoJSON.FeatureCollection | null>(null)
   const [points, setPoints] = useState<MapCasePoint[]>([])
+  const [clusters, setClusters] = useState<SemanticClusterBubble[]>([])
   const [totalMatching, setTotalMatching] = useState(0)
   const [choropleth, setChoropleth] = useState<StateChoroplethRow[]>([])
   const [loading, setLoading] = useState(true)
+
+  // Live Zoom & Viewport for Semantic Zoom
+  const [mapZoom, setMapZoom] = useState<number>(5)
+  const [viewportBounds, setViewportBounds] = useState<ViewportBounds | null>(null)
+  const [flyTarget, setFlyTarget] = useState<{ lat: number; lon: number; zoom: number } | null>(null)
 
   // Filters
   const [courtLevel, setCourtLevel] = useState<string>('all')
@@ -53,13 +137,21 @@ export default function IndiaCrimeMap({ filtersMeta }: IndiaCrimeMapProps) {
   const [yearFrom, setYearFrom] = useState<string>('')
   const [yearTo, setYearTo] = useState<string>('')
   const [search, setSearch] = useState<string>('')
-  const [layerMode, setLayerMode] = useState<LayerMode>('both')
+  const [layerMode, setLayerMode] = useState<LayerMode>('smart')
   const [basemap, setBasemap] = useState<BasemapMode>('dark')
   const [metricMode, setMetricMode] = useState<MetricMode>('raw')
   const [showAllCrimes, setShowAllCrimes] = useState(false)
 
   // Selected Case Drawer
   const [activeCaseId, setActiveCaseId] = useState<number | null>(null)
+
+  const handleViewportChange = useCallback((zoom: number, bounds: ViewportBounds) => {
+    setMapZoom(zoom)
+    setViewportBounds(bounds)
+  }, [])
+
+  const smartTier: 'state' | 'district' | 'pins' =
+    mapZoom <= 5 ? 'state' : mapZoom <= 8 ? 'district' : 'pins'
 
   useEffect(() => {
     api
@@ -72,7 +164,7 @@ export default function IndiaCrimeMap({ filtersMeta }: IndiaCrimeMapProps) {
     let cancelled = false
     const timer = setTimeout(() => {
       setLoading(true)
-      const params = {
+      const baseParams = {
         court_level: courtLevel,
         court_name: courtName,
         state: selectedState,
@@ -81,25 +173,63 @@ export default function IndiaCrimeMap({ filtersMeta }: IndiaCrimeMapProps) {
         year_from: yearFrom ? Number(yearFrom) : undefined,
         year_to: yearTo ? Number(yearTo) : undefined,
         search: search.trim() || undefined,
-        limit: 2500,
       }
-      Promise.all([api.getMapCases(params), api.getStateChoropleth(params)])
-        .then(([casesRes, choroRes]) => {
-          if (cancelled) return
-          setPoints(casesRes.points)
-          setTotalMatching(casesRes.total_matching)
-          setChoropleth(choroRes.states)
-        })
-        .catch(console.error)
-        .finally(() => {
-          if (!cancelled) setLoading(false)
-        })
+
+      if (layerMode === 'smart' && smartTier !== 'pins') {
+        const clusterParams = {
+          ...baseParams,
+          level: smartTier,
+          ...(smartTier === 'district' && viewportBounds ? viewportBounds : {}),
+        }
+        Promise.all([api.getMapClusters(clusterParams), api.getStateChoropleth(baseParams)])
+          .then(([clRes, choroRes]) => {
+            if (cancelled) return
+            setClusters(clRes.clusters)
+            setPoints([])
+            setTotalMatching(clRes.total_cases)
+            setChoropleth(choroRes.states)
+          })
+          .catch(console.error)
+          .finally(() => {
+            if (!cancelled) setLoading(false)
+          })
+      } else {
+        const caseParams = {
+          ...baseParams,
+          ...(layerMode === 'smart' && viewportBounds ? viewportBounds : {}),
+          limit: 2500,
+        }
+        Promise.all([api.getMapCases(caseParams), api.getStateChoropleth(baseParams)])
+          .then(([casesRes, choroRes]) => {
+            if (cancelled) return
+            setClusters([])
+            setPoints(casesRes.points)
+            setTotalMatching(casesRes.total_matching)
+            setChoropleth(choroRes.states)
+          })
+          .catch(console.error)
+          .finally(() => {
+            if (!cancelled) setLoading(false)
+          })
+      }
     }, 180)
     return () => {
       cancelled = true
       clearTimeout(timer)
     }
-  }, [courtLevel, courtName, selectedState, selectedCrimes, ipcSection, yearFrom, yearTo, search])
+  }, [
+    courtLevel,
+    courtName,
+    selectedState,
+    selectedCrimes,
+    ipcSection,
+    yearFrom,
+    yearTo,
+    search,
+    layerMode,
+    smartTier,
+    viewportBounds,
+  ])
 
   const choroplethByState = useMemo(() => {
     const m = new Map<string, StateChoroplethRow>()
@@ -463,9 +593,10 @@ export default function IndiaCrimeMap({ filtersMeta }: IndiaCrimeMapProps) {
             <label className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5 mb-2">
               <Layers className="w-3.5 h-3.5" /> Map Layer Mode
             </label>
-            <div className="grid grid-cols-4 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+            <div className="grid grid-cols-5 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
               {(
                 [
+                  { id: 'smart', label: 'Smart' },
                   { id: 'both', label: 'Both' },
                   { id: 'choropleth', label: 'States' },
                   { id: 'pins', label: 'Pins' },
@@ -477,7 +608,7 @@ export default function IndiaCrimeMap({ filtersMeta }: IndiaCrimeMapProps) {
                   onClick={() => setLayerMode(m.id)}
                   className={`py-1.5 rounded-lg text-[11px] font-medium transition-all ${
                     layerMode === m.id
-                      ? 'bg-slate-800 text-white border border-slate-700'
+                      ? 'bg-indigo-600 text-white shadow'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
@@ -581,10 +712,29 @@ export default function IndiaCrimeMap({ filtersMeta }: IndiaCrimeMapProps) {
             <span className="text-slate-700">|</span>
             <div className="flex items-center gap-1.5 text-xs text-slate-300">
               <Building2 className="w-3.5 h-3.5 text-indigo-400" />
-              <span>
-                Plotted: <strong className="text-white">{points.length.toLocaleString()}</strong>
-              </span>
+              {layerMode === 'smart' && smartTier !== 'pins' ? (
+                <span>
+                  Clusters: <strong className="text-white">{clusters.length}</strong>
+                </span>
+              ) : (
+                <span>
+                  Plotted: <strong className="text-white">{points.length.toLocaleString()}</strong>
+                </span>
+              )}
             </div>
+            {layerMode === 'smart' && (
+              <>
+                <span className="text-slate-700">|</span>
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-300">
+                  <ZoomIn className="w-3.5 h-3.5" />
+                  {smartTier === 'state'
+                    ? `State Bubbles (z${mapZoom})`
+                    : smartTier === 'district'
+                      ? `District Bubbles (z${mapZoom})`
+                      : `Viewport Pins (z${mapZoom})`}
+                </span>
+              </>
+            )}
             {loading && (
               <span className="inline-flex items-center gap-1.5 text-xs text-indigo-300 ml-1">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -637,7 +787,11 @@ export default function IndiaCrimeMap({ filtersMeta }: IndiaCrimeMapProps) {
               url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
             />
           )}
-          <FitIndiaView selectedState={selectedState} geoJson={geoJson} />
+          <MapViewportController
+            selectedState={selectedState}
+            flyTarget={flyTarget}
+            onViewportChange={handleViewportChange}
+          />
 
           {geoJson && (
             <GeoJSON
@@ -647,6 +801,45 @@ export default function IndiaCrimeMap({ filtersMeta }: IndiaCrimeMapProps) {
               onEachFeature={onEachState}
             />
           )}
+
+          {layerMode === 'smart' &&
+            smartTier !== 'pins' &&
+            clusters.map((cl) => (
+              <Marker
+                key={cl.key}
+                position={[cl.latitude, cl.longitude]}
+                icon={makeClusterBubbleIcon(cl.count, cl.color)}
+                eventHandlers={{
+                  click: () =>
+                    setFlyTarget({
+                      lat: cl.latitude,
+                      lon: cl.longitude,
+                      zoom: cl.level === 'state' ? 7 : 10,
+                    }),
+                }}
+              >
+                <Tooltip direction="top" offset={[0, -14]}>
+                  <div className="space-y-0.5 text-xs">
+                    <div className="font-bold text-white">{cl.label}</div>
+                    <div className="text-slate-200">
+                      <strong>{cl.count.toLocaleString()}</strong> cases (zero sampling)
+                    </div>
+                    <div className="flex items-center gap-1.5 text-[11px]">
+                      <span
+                        className="w-2 h-2 rounded-full inline-block"
+                        style={{ backgroundColor: cl.color }}
+                      />
+                      <span className="text-slate-300">Top: {cl.dominant_crime_display}</span>
+                    </div>
+                    <div className="text-[10px] text-emerald-300 pt-0.5">
+                      {cl.level === 'state'
+                        ? 'Click bubble to zoom into districts →'
+                        : 'Click bubble to zoom into case pins →'}
+                    </div>
+                  </div>
+                </Tooltip>
+              </Marker>
+            ))}
 
           {layerMode === 'heatmap' &&
             heatCells.map((cell, idx) => {
@@ -681,7 +874,7 @@ export default function IndiaCrimeMap({ filtersMeta }: IndiaCrimeMapProps) {
               )
             })}
 
-          {(layerMode === 'both' || layerMode === 'pins') &&
+          {(layerMode === 'both' || layerMode === 'pins' || (layerMode === 'smart' && smartTier === 'pins')) &&
             points.map((pt) => (
               <CircleMarker
                 key={pt.id}
