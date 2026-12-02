@@ -11,6 +11,8 @@ import {
 import { api, type FiltersMetadata } from './api/client'
 import IndiaCrimeMap from './components/IndiaCrimeMap'
 import ClusteringLab from './components/ClusteringLab'
+import PdfExtractorStudio from './components/PdfExtractorStudio'
+import PolicyInsights from './components/PolicyInsights'
 
 type TabId = 'map' | 'clustering' | 'extractor' | 'insights'
 
@@ -112,11 +114,13 @@ export default function App() {
       <div className="flex-1">
         {activeTab === 'map' && <IndiaCrimeMap filtersMeta={filtersMeta} />}
         {activeTab === 'clustering' && <ClusteringLab />}
-        {(activeTab === 'extractor' || activeTab === 'insights') && (
-          <div className="p-12 text-center text-slate-400">
-            Module coming in next feature branch…
-          </div>
+        {activeTab === 'extractor' && (
+          <PdfExtractorStudio
+            ollamaAvailable={Boolean(filtersMeta?.ollama_available)}
+            onCaseSaved={refreshMetadata}
+          />
         )}
+        {activeTab === 'insights' && <PolicyInsights filtersMeta={filtersMeta} />}
       </div>
     </div>
   )
