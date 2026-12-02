@@ -392,8 +392,25 @@ export default function PdfExtractorStudio({
                 <div className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800">
                   <div className="font-semibold text-slate-400 uppercase text-[11px] flex items-center gap-1.5 mb-2">
                     <BookOpen className="w-3.5 h-3.5 text-amber-400" />
-                    IPC Sections & Crime Labels
+                    IPC ↔ BNS 2023 Sections & Crime Labels
                   </div>
+                  {result.ipc_bns_mappings && result.ipc_bns_mappings.length > 0 && (
+                    <div className="space-y-1 mb-2.5">
+                      {result.ipc_bns_mappings.map((m) => (
+                        <div
+                          key={m.ipc}
+                          className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-amber-950/30 border border-amber-800/40 text-[11px]"
+                        >
+                          <span className="font-mono shrink-0">
+                            <span className="text-amber-300 font-semibold">IPC §{m.ipc}</span>
+                            <span className="text-slate-500 mx-1">→</span>
+                            <span className="text-emerald-300 font-semibold">BNS §{m.bns}</span>
+                          </span>
+                          <span className="text-slate-300 truncate">{m.offence}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   <div className="flex flex-wrap gap-1.5 mb-2">
                     {result.ipc_sections.length > 0 ? (
                       result.ipc_sections.map((s) => (
@@ -405,7 +422,7 @@ export default function PdfExtractorStudio({
                         </span>
                       ))
                     ) : (
-                      <span className="text-slate-500">No IPC sections</span>
+                      <span className="text-slate-500">No IPC/BNS sections</span>
                     )}
                   </div>
                   <div className="flex flex-wrap gap-1.5">

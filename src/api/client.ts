@@ -51,9 +51,17 @@ export interface MapCasesResponse {
   points: MapCasePoint[]
 }
 
+export interface IpcBnsMapping {
+  ipc: string
+  bns: string
+  offence: string
+}
+
 export interface StateChoroplethRow {
   state: string
   total_cases: number
+  population_millions?: number | null
+  cases_per_10m?: number | null
   dominant_crime: string
   dominant_crime_display: string
   dominant_crime_color: string
@@ -89,6 +97,7 @@ export interface CaseDetail {
   color: string
   crime_labels: string[]
   ipc_sections: string[]
+  ipc_bns_mappings?: IpcBnsMapping[]
   acts: string[]
   keywords: string[]
   entities: { persons?: string[]; gpes?: string[] }
@@ -120,7 +129,13 @@ export interface RegionalInsightsResponse {
   states_covered: number
   top_states: StateChoroplethRow[]
   top_crimes: CrimeCategoryMeta[]
-  top_ipc_sections: { section: string; count: number }[]
+  top_ipc_sections: {
+    section: string
+    ipc?: string
+    bns?: string | null
+    offence?: string | null
+    count: number
+  }[]
   yearly_trend: { year: number; total: number; supreme_court: number; high_court: number }[]
   policy_recommendations: {
     state: string
@@ -131,6 +146,29 @@ export interface RegionalInsightsResponse {
     top_ipc: string[]
     insight: string
   }[]
+}
+
+export interface ClusterProjectionPoint {
+  id: number
+  x: number
+  y: number
+  cluster_id: number
+  cluster_label: string
+  primary_crime_label: string
+  primary_crime_display: string
+  color: string
+  court_level: string
+  state: string | null
+  case_title: string
+}
+
+export interface ClusterProjectionResponse {
+  corpus_scope: string
+  algorithm: string
+  embedding_method: string
+  num_points: number
+  silhouette_score: number | null
+  points: ClusterProjectionPoint[]
 }
 
 export interface ExtractionResult {
@@ -161,6 +199,7 @@ export interface ExtractionResult {
   color: string
   crime_labels: string[]
   ipc_sections: string[]
+  ipc_bns_mappings?: IpcBnsMapping[]
   acts: string[]
   keywords: string[]
   entities: { persons: string[]; gpes: string[] }
@@ -221,6 +260,15 @@ export const api = {
     const sp = new URLSearchParams()
     if (corpusScope && corpusScope !== 'all') sp.set('corpus_scope', corpusScope)
     return fetchJson<{ runs: ClusteringRunDTO[] }>(`/api/clustering/runs?${sp.toString()}`)
+  },
+  getClusteringProjection: (params: { corpus_scope: string; algorithm: string; k: number; max_cases: number }) => {
+    const sp = new URLSearchParams({
+      corpus_scope: params.corpus_scope,
+      algorithm: params.algorithm,
+      k: String(params.k),
+      max_cases: String(params.max_cases),
+    })
+    return fetchJson<ClusterProjectionResponse>(`/api/clustering/projection?${sp.toString()}`)
   },
   runClusteringExperiment: (payload: {
     corpus_scope: string
