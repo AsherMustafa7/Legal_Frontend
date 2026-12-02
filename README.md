@@ -90,3 +90,16 @@ Open **`http://localhost:5173`** in your browser (with `Legal_Backend` running o
 npm run build
 npm run preview
 ```
+
+---
+
+## Feature-by-Feature Deep Dive Documentation
+
+Want a fun, file-by-file walkthrough of every frontend workspace (plus the map-tile, TypeScript, CORS, and Vercel deployment issues we tackled)? Start at **[`docs/README.md`](./docs/README.md)**:
+
+- [01 — App Shell, Dark Legal-Tech Theme & Typed API Client](./docs/01-app-shell-and-typed-api-client/README.md)
+- [02 — Interactive India Crime Map, Smart Semantic Zoom & Case Detail Drawer](./docs/02-india-crime-map-and-semantic-zoom/README.md)
+- [03 — Algorithm Clustering Lab, 2D Scatter Plot & Auto-Recluster Tracker](./docs/03-algorithm-clustering-lab/README.md)
+- [04 — Live PDF Extractor Studio & Public Multi-PDF Batch Upload](./docs/04-pdf-extractor-studio-and-batch-upload/README.md)
+- [05 — Lawmaker Regional Policy Insights Dashboard](./docs/05-lawmaker-policy-insights-dashboard/README.md)
+- [06 — Cloud Deployment (Vercel), Docker/Nginx & GitHub Actions CI](./docs/06-deployment-vercel-docker-and-ci/README.md)
