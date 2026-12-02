@@ -24,6 +24,7 @@ interface IndiaCrimeMapProps {
 }
 
 type LayerMode = 'both' | 'choropleth' | 'pins'
+type BasemapMode = 'dark' | 'osm' | 'minimal'
 
 function FitIndiaView({ selectedState, geoJson }: { selectedState: string; geoJson: GeoJSON.FeatureCollection | null }) {
   const map = useMap()
@@ -52,6 +53,7 @@ export default function IndiaCrimeMap({ filtersMeta }: IndiaCrimeMapProps) {
   const [yearTo, setYearTo] = useState<string>('')
   const [search, setSearch] = useState<string>('')
   const [layerMode, setLayerMode] = useState<LayerMode>('both')
+  const [basemap, setBasemap] = useState<BasemapMode>('dark')
   const [showAllCrimes, setShowAllCrimes] = useState(false)
 
   // Selected Case Drawer
@@ -429,6 +431,34 @@ export default function IndiaCrimeMap({ filtersMeta }: IndiaCrimeMapProps) {
               ))}
             </div>
           </div>
+
+          {/* Basemap Style (100% Free, No API Key) */}
+          <div>
+            <label className="text-xs font-semibold uppercase tracking-wider text-slate-400 block mb-2">
+              Basemap Style
+            </label>
+            <div className="grid grid-cols-3 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
+              {(
+                [
+                  { id: 'dark', label: 'Dark' },
+                  { id: 'osm', label: 'OSM' },
+                  { id: 'minimal', label: 'Clean' },
+                ] as { id: BasemapMode; label: string }[]
+              ).map((b) => (
+                <button
+                  key={b.id}
+                  onClick={() => setBasemap(b.id)}
+                  className={`py-1.5 rounded-lg text-xs font-medium transition-all ${
+                    basemap === b.id
+                      ? 'bg-slate-800 text-white border border-slate-700'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {b.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
         {/* Footer State Quick Summary */}
@@ -506,10 +536,25 @@ export default function IndiaCrimeMap({ filtersMeta }: IndiaCrimeMapProps) {
           zoomControl={false}
           className="w-full h-full"
         >
-          <TileLayer
-            attribution="&copy; OpenStreetMap &copy; CARTO"
-            url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-          />
+          {basemap === 'dark' && (
+            <>
+              <TileLayer
+                attribution="&copy; Esri, HERE, Garmin, OpenStreetMap contributors"
+                url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}"
+              />
+              <TileLayer
+                attribution=""
+                url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}"
+                opacity={0.75}
+              />
+            </>
+          )}
+          {basemap === 'osm' && (
+            <TileLayer
+              attribution="&copy; OpenStreetMap contributors"
+              url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+            />
+          )}
           <FitIndiaView selectedState={selectedState} geoJson={geoJson} />
 
           {geoJson && (

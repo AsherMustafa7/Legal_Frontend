@@ -363,7 +363,11 @@ export default function PdfExtractorStudio({
                       zoomControl={false}
                       className="w-full h-full"
                     >
-                      <TileLayer url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png" />
+                      <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}" />
+                      <TileLayer
+                        url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}"
+                        opacity={0.75}
+                      />
                       <CircleMarker
                         center={[result.location.latitude, result.location.longitude]}
                         radius={10}
