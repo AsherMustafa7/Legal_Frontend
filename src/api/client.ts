@@ -123,7 +123,48 @@ export interface CaseDetail {
   keywords: string[]
   entities: { persons?: string[]; gpes?: string[] }
   extraction_tiers: string[]
+  cluster_kmeans?: string | null
+  cluster_gmm?: string | null
+  cluster_lda?: string | null
+  cluster_dbscan?: string | null
+  consensus_label?: string | null
   summary: string | null
+}
+
+export interface AutoClusterStatus {
+  pending_new_cases: number
+  threshold: number
+  progress_pct: number
+  is_clustering_running: boolean
+  last_clustered_at: string | null
+  admin_key_required: boolean
+  recluster_triggered?: boolean
+}
+
+export interface BatchUploadItem {
+  file_name: string
+  status: 'inserted' | 'enriched' | 'duplicate_skipped' | 'rejected_non_legal' | 'failed' | 'preview_only'
+  case_id?: number
+  match_layer?: string | null
+  court_name?: string
+  state?: string | null
+  district?: string | null
+  primary_crime_display?: string
+  reason?: string
+}
+
+export interface BatchUploadResult {
+  batch_id: number | null
+  summary: {
+    total_uploaded: number
+    inserted: number
+    enriched: number
+    duplicates_skipped: number
+    rejected_non_legal: number
+    failed: number
+  }
+  auto_cluster_status: AutoClusterStatus
+  items: BatchUploadItem[]
 }
 
 export interface ClusteringRunDTO {
@@ -296,6 +337,7 @@ export const api = {
     if (corpusScope && corpusScope !== 'all') sp.set('corpus_scope', corpusScope)
     return fetchJson<{ runs: ClusteringRunDTO[] }>(`/api/clustering/runs?${sp.toString()}`)
   },
+  getAutoClusterStatus: () => fetchJson<AutoClusterStatus>('/api/clustering/status'),
   getClusteringProjection: (params: { corpus_scope: string; algorithm: string; k: number; max_cases: number }) => {
     const sp = new URLSearchParams({
       corpus_scope: params.corpus_scope,
@@ -305,17 +347,23 @@ export const api = {
     })
     return fetchJson<ClusterProjectionResponse>(`/api/clustering/projection?${sp.toString()}`)
   },
-  runClusteringExperiment: (payload: {
-    corpus_scope: string
-    algorithms: string[]
-    k: number
-    max_cases: number
-  }) =>
+  runClusteringExperiment: (
+    payload: {
+      corpus_scope: string
+      algorithms: string[]
+      k: number
+      max_cases: number
+    },
+    adminKey?: string,
+  ) =>
     fetchJson<{ runs: ClusteringRunDTO[]; pairwise: Record<string, { ari: number | null; nmi: number | null }> }>(
       '/api/clustering/run',
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(adminKey ? { 'X-Admin-Key': adminKey } : {}),
+        },
         body: JSON.stringify(payload),
       },
     ),
@@ -331,6 +379,16 @@ export const api = {
     form.append('use_ollama', String(useOllama))
     form.append('save_to_db', String(saveToDb))
     return fetchJson<ExtractionResult>('/api/extract/pdf', {
+      method: 'POST',
+      body: form,
+    })
+  },
+  extractBatchPdfs: async (files: File[], saveToDb: boolean) => {
+    const form = new FormData()
+    files.forEach((f) => form.append('files', f))
+    form.append('save_to_db', String(saveToDb))
+    form.append('validate_legal', 'true')
+    return fetchJson<BatchUploadResult>('/api/extract/batch', {
       method: 'POST',
       body: form,
     })
