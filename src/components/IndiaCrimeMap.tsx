@@ -1,0 +1,600 @@
+import { useEffect, useMemo, useState } from 'react'
+import { MapContainer, TileLayer, GeoJSON, CircleMarker, Tooltip, useMap } from 'react-leaflet'
+import type { Layer, PathOptions } from 'leaflet'
+import {
+  Filter,
+  RotateCcw,
+  Search,
+  Layers,
+  MapPin,
+  Loader2,
+  Building2,
+  AlertTriangle,
+} from 'lucide-react'
+import {
+  api,
+  type FiltersMetadata,
+  type MapCasePoint,
+  type StateChoroplethRow,
+} from '../api/client'
+import CaseDetailDrawer from './CaseDetailDrawer'
+
+interface IndiaCrimeMapProps {
+  filtersMeta: FiltersMetadata | null
+}
+
+type LayerMode = 'both' | 'choropleth' | 'pins'
+
+function FitIndiaView({ selectedState, geoJson }: { selectedState: string; geoJson: GeoJSON.FeatureCollection | null }) {
+  const map = useMap()
+  useEffect(() => {
+    if (!selectedState || selectedState === 'all') {
+      map.setView([22.4, 80.5], 5, { animate: true })
+    }
+  }, [selectedState, geoJson, map])
+  return null
+}
+
+export default function IndiaCrimeMap({ filtersMeta }: IndiaCrimeMapProps) {
+  const [geoJson, setGeoJson] = useState<GeoJSON.FeatureCollection | null>(null)
+  const [points, setPoints] = useState<MapCasePoint[]>([])
+  const [totalMatching, setTotalMatching] = useState(0)
+  const [choropleth, setChoropleth] = useState<StateChoroplethRow[]>([])
+  const [loading, setLoading] = useState(true)
+
+  // Filters
+  const [courtLevel, setCourtLevel] = useState<string>('all')
+  const [courtName, setCourtName] = useState<string>('all')
+  const [selectedState, setSelectedState] = useState<string>('all')
+  const [selectedCrimes, setSelectedCrimes] = useState<string[]>([])
+  const [ipcSection, setIpcSection] = useState<string>('')
+  const [yearFrom, setYearFrom] = useState<string>('')
+  const [yearTo, setYearTo] = useState<string>('')
+  const [search, setSearch] = useState<string>('')
+  const [layerMode, setLayerMode] = useState<LayerMode>('both')
+  const [showAllCrimes, setShowAllCrimes] = useState(false)
+
+  // Selected Case Drawer
+  const [activeCaseId, setActiveCaseId] = useState<number | null>(null)
+
+  useEffect(() => {
+    api
+      .getIndiaGeoJson()
+      .then((geo) => setGeoJson(geo))
+      .catch(console.error)
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    const timer = setTimeout(() => {
+      setLoading(true)
+      const params = {
+        court_level: courtLevel,
+        court_name: courtName,
+        state: selectedState,
+        crime_label: selectedCrimes,
+        ipc_section: ipcSection.trim() || undefined,
+        year_from: yearFrom ? Number(yearFrom) : undefined,
+        year_to: yearTo ? Number(yearTo) : undefined,
+        search: search.trim() || undefined,
+        limit: 2500,
+      }
+      Promise.all([api.getMapCases(params), api.getStateChoropleth(params)])
+        .then(([casesRes, choroRes]) => {
+          if (cancelled) return
+          setPoints(casesRes.points)
+          setTotalMatching(casesRes.total_matching)
+          setChoropleth(choroRes.states)
+        })
+        .catch(console.error)
+        .finally(() => {
+          if (!cancelled) setLoading(false)
+        })
+    }, 180)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [courtLevel, courtName, selectedState, selectedCrimes, ipcSection, yearFrom, yearTo, search])
+
+  const choroplethByState = useMemo(() => {
+    const m = new Map<string, StateChoroplethRow>()
+    for (const row of choropleth) m.set(row.state, row)
+    return m
+  }, [choropleth])
+
+  const maxStateCases = useMemo(
+    () => Math.max(1, ...choropleth.map((s) => s.total_cases)),
+    [choropleth],
+  )
+
+  const toggleCrime = (slug: string) => {
+    setSelectedCrimes((prev) =>
+      prev.includes(slug) ? prev.filter((c) => c !== slug) : [...prev, slug],
+    )
+  }
+
+  const resetFilters = () => {
+    setCourtLevel('all')
+    setCourtName('all')
+    setSelectedState('all')
+    setSelectedCrimes([])
+    setIpcSection('')
+    setYearFrom('')
+    setYearTo('')
+    setSearch('')
+  }
+
+  const crimeList = filtersMeta?.crime_categories || []
+  const visibleCrimes = showAllCrimes ? crimeList : crimeList.slice(0, 14)
+
+  const getStateStyle = (feature?: GeoJSON.Feature): PathOptions => {
+    const canonState = (feature?.properties as Record<string, string> | undefined)?.canonical_state || ''
+    const stat = choroplethByState.get(canonState)
+    const isSelected = selectedState === canonState
+
+    if (layerMode === 'pins') {
+      return {
+        fillColor: '#1e293b',
+        fillOpacity: isSelected ? 0.25 : 0.08,
+        color: isSelected ? '#38bdf8' : '#475569',
+        weight: isSelected ? 2.4 : 1,
+      }
+    }
+
+    if (!stat || stat.total_cases === 0) {
+      return {
+        fillColor: '#0f172a',
+        fillOpacity: 0.28,
+        color: '#334155',
+        weight: 0.9,
+      }
+    }
+
+    const intensity = Math.min(1, Math.sqrt(stat.total_cases / maxStateCases))
+    // When a single crime is selected, shade with that crime's semantic color (e.g. Red for Murder)
+    const activeSingleColor =
+      selectedCrimes.length === 1
+        ? crimeList.find((c) => c.slug === selectedCrimes[0])?.color || stat.dominant_crime_color
+        : stat.dominant_crime_color
+
+    return {
+      fillColor: activeSingleColor,
+      fillOpacity: layerMode === 'choropleth' ? 0.18 + intensity * 0.62 : 0.1 + intensity * 0.34,
+      color: isSelected ? '#ffffff' : '#64748b',
+      weight: isSelected ? 2.5 : 1.1,
+    }
+  }
+
+  const onEachState = (feature: GeoJSON.Feature, layer: Layer) => {
+    const props = (feature.properties || {}) as Record<string, string>
+    const canonState = props.canonical_state || props.ST_NM || 'Unknown'
+    const stat = choroplethByState.get(canonState)
+
+    const tooltipHtml = stat
+      ? `<div style="min-width:175px">
+           <div style="font-weight:700;font-size:13px;margin-bottom:4px;color:#f8fafc">${canonState}</div>
+           <div style="color:#cbd5e1;font-size:11px;margin-bottom:4px">
+             <b>${stat.total_cases.toLocaleString()}</b> cases (SC: ${stat.supreme_court_count.toLocaleString()} · HC: ${stat.high_court_count.toLocaleString()})
+           </div>
+           <div style="font-size:11px;display:flex;align-items:center;gap:6px">
+             <span style="width:8px;height:8px;border-radius:999px;display:inline-block;background:${stat.dominant_crime_color}"></span>
+             <span>Top: <b>${stat.dominant_crime_display}</b> (${stat.dominant_crime_count.toLocaleString()})</span>
+           </div>
+         </div>`
+      : `<div style="font-weight:600">${canonState}</div><div style="color:#94a3b8;font-size:11px">No matching cases</div>`
+
+    layer.bindTooltip(tooltipHtml, { sticky: true, direction: 'top' })
+    layer.on({
+      click: () => {
+        setSelectedState((prev) => (prev === canonState ? 'all' : canonState))
+      },
+    })
+  }
+
+  const activeLegendItems = useMemo(() => {
+    const counts = new Map<string, { label: string; color: string; count: number }>()
+    for (const p of points) {
+      const existing = counts.get(p.primary_crime_label)
+      if (existing) existing.count += 1
+      else
+        counts.set(p.primary_crime_label, {
+          label: p.primary_crime_display,
+          color: p.color,
+          count: 1,
+        })
+    }
+    return Array.from(counts.entries())
+      .map(([slug, v]) => ({ slug, ...v }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 8)
+  }, [points])
+
+  return (
+    <div className="flex flex-col lg:flex-row h-[calc(100vh-4rem)] overflow-hidden">
+      {/* Left Filter Sidebar */}
+      <aside className="w-full lg:w-84 xl:w-92 bg-slate-900/95 border-r border-slate-800 flex flex-col overflow-hidden shrink-0">
+        <div className="p-4 border-b border-slate-800 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Filter className="w-4 h-4 text-indigo-400" />
+            <h2 className="text-sm font-bold text-slate-100">Geospatial Filters</h2>
+          </div>
+          <button
+            onClick={resetFilters}
+            className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-white px-2 py-1 rounded-md hover:bg-slate-800 transition-colors"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            Reset
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-4 space-y-5">
+          {/* Court Hierarchy Switch */}
+          <div>
+            <label className="text-xs font-semibold uppercase tracking-wider text-slate-400 block mb-2">
+              Court Hierarchy
+            </label>
+            <div className="grid grid-cols-3 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
+              {[
+                { id: 'all', label: 'All Courts' },
+                { id: 'Supreme Court', label: 'Supreme' },
+                { id: 'High Court', label: 'High Court' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  onClick={() => {
+                    setCourtLevel(opt.id)
+                    setCourtName('all')
+                  }}
+                  className={`py-1.5 px-2 rounded-lg text-xs font-semibold transition-all ${
+                    courtLevel === opt.id
+                      ? 'bg-indigo-600 text-white shadow'
+                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Crime Categories (Color-Coded Multi-Select) */}
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                Crime Category ({selectedCrimes.length || 'All'})
+              </label>
+              {selectedCrimes.length > 0 && (
+                <button
+                  onClick={() => setSelectedCrimes([])}
+                  className="text-[11px] text-indigo-400 hover:text-indigo-300"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {visibleCrimes.map((c) => {
+                const active = selectedCrimes.includes(c.slug)
+                return (
+                  <button
+                    key={c.slug}
+                    onClick={() => toggleCrime(c.slug)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-all ${
+                      active
+                        ? 'text-white border-white/60 shadow-sm scale-[1.02]'
+                        : 'bg-slate-950/70 text-slate-300 border-slate-800 hover:border-slate-600'
+                    }`}
+                    style={active ? { backgroundColor: c.color } : undefined}
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: active ? '#ffffff' : c.color }}
+                    />
+                    <span className="truncate max-w-[140px]">{c.label}</span>
+                    <span className="text-[10px] opacity-75">{c.count.toLocaleString()}</span>
+                  </button>
+                )
+              })}
+            </div>
+            {crimeList.length > 14 && (
+              <button
+                onClick={() => setShowAllCrimes((v) => !v)}
+                className="mt-2 text-xs text-indigo-400 hover:text-indigo-300 font-medium"
+              >
+                {showAllCrimes ? 'Show fewer categories' : `+ Show all ${crimeList.length} crime categories`}
+              </button>
+            )}
+          </div>
+
+          {/* State / UT Filter */}
+          <div>
+            <label className="text-xs font-semibold uppercase tracking-wider text-slate-400 block mb-1.5">
+              State / Union Territory
+            </label>
+            <select
+              value={selectedState}
+              onChange={(e) => setSelectedState(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-700/80 rounded-lg px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-indigo-500"
+            >
+              <option value="all">All India (36 States & UTs)</option>
+              {(filtersMeta?.states || []).map((st) => (
+                <option key={st.name} value={st.name}>
+                  {st.name} ({st.count.toLocaleString()})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Specific Court */}
+          <div>
+            <label className="text-xs font-semibold uppercase tracking-wider text-slate-400 block mb-1.5">
+              Specific Court
+            </label>
+            <select
+              value={courtName}
+              onChange={(e) => setCourtName(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-700/80 rounded-lg px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-indigo-500"
+            >
+              <option value="all">Any Court</option>
+              {(filtersMeta?.top_courts || []).map((ct) => (
+                <option key={ct.name} value={ct.name}>
+                  {ct.name} ({ct.count.toLocaleString()})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* IPC Section & Year Range */}
+          <div className="grid grid-cols-3 gap-2">
+            <div>
+              <label className="text-[11px] font-semibold uppercase text-slate-400 block mb-1">
+                IPC §
+              </label>
+              <input
+                type="text"
+                value={ipcSection}
+                onChange={(e) => setIpcSection(e.target.value)}
+                placeholder="e.g. 302"
+                className="w-full bg-slate-950 border border-slate-700/80 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 font-mono focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="text-[11px] font-semibold uppercase text-slate-400 block mb-1">
+                Year From
+              </label>
+              <input
+                type="number"
+                value={yearFrom}
+                onChange={(e) => setYearFrom(e.target.value)}
+                placeholder={String(filtersMeta?.year_range.min || 1950)}
+                className="w-full bg-slate-950 border border-slate-700/80 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="text-[11px] font-semibold uppercase text-slate-400 block mb-1">
+                Year To
+              </label>
+              <input
+                type="number"
+                value={yearTo}
+                onChange={(e) => setYearTo(e.target.value)}
+                placeholder={String(filtersMeta?.year_range.max || 2025)}
+                className="w-full bg-slate-950 border border-slate-700/80 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+          </div>
+
+          {/* Keyword Search */}
+          <div>
+            <label className="text-xs font-semibold uppercase tracking-wider text-slate-400 block mb-1.5">
+              Keyword / District Search
+            </label>
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search title, district, city…"
+                className="w-full bg-slate-950 border border-slate-700/80 rounded-lg pl-8 pr-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+          </div>
+
+          {/* Layer Mode */}
+          <div>
+            <label className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5 mb-2">
+              <Layers className="w-3.5 h-3.5" /> Map Layer Mode
+            </label>
+            <div className="grid grid-cols-3 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
+              {(
+                [
+                  { id: 'both', label: 'Both' },
+                  { id: 'choropleth', label: 'States' },
+                  { id: 'pins', label: 'Pins' },
+                ] as { id: LayerMode; label: string }[]
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  onClick={() => setLayerMode(m.id)}
+                  className={`py-1.5 rounded-lg text-xs font-medium transition-all ${
+                    layerMode === m.id
+                      ? 'bg-slate-800 text-white border border-slate-700'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Footer State Quick Summary */}
+        {selectedState !== 'all' && choroplethByState.get(selectedState) && (
+          <div className="p-3.5 bg-indigo-950/50 border-t border-indigo-800/60 text-xs">
+            <div className="flex items-center justify-between mb-1">
+              <span className="font-bold text-indigo-200">{selectedState}</span>
+              <button
+                onClick={() => setSelectedState('all')}
+                className="text-[11px] text-indigo-300 underline"
+              >
+                All India
+              </button>
+            </div>
+            <div className="text-slate-300">
+              {choroplethByState.get(selectedState)!.total_cases.toLocaleString()} cases · Top crime:{' '}
+              <strong className="text-white">
+                {choroplethByState.get(selectedState)!.dominant_crime_display}
+              </strong>
+            </div>
+          </div>
+        )}
+      </aside>
+
+      {/* Main Interactive India Map Canvas */}
+      <main className="flex-1 relative bg-slate-950">
+        {/* Top Floating Status Bar */}
+        <div className="absolute top-3 left-3 right-3 z-[800] pointer-events-none flex flex-wrap items-center justify-between gap-2">
+          <div className="pointer-events-auto flex items-center gap-3 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-xl px-4 py-2 shadow-xl">
+            <div className="flex items-center gap-2">
+              <MapPin className="w-4 h-4 text-rose-400" />
+              <span className="text-xs text-slate-300">
+                Matching:{' '}
+                <strong className="text-white font-bold">{totalMatching.toLocaleString()}</strong>{' '}
+                cases
+              </span>
+            </div>
+            <span className="text-slate-700">|</span>
+            <div className="flex items-center gap-1.5 text-xs text-slate-300">
+              <Building2 className="w-3.5 h-3.5 text-indigo-400" />
+              <span>
+                Plotted: <strong className="text-white">{points.length.toLocaleString()}</strong>
+              </span>
+            </div>
+            {loading && (
+              <span className="inline-flex items-center gap-1.5 text-xs text-indigo-300 ml-1">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                Updating…
+              </span>
+            )}
+          </div>
+
+          {selectedCrimes.length > 0 && (
+            <div className="pointer-events-auto flex items-center gap-1.5 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-xl px-3 py-1.5 text-xs text-slate-200 shadow-xl">
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
+              <span>
+                Active filter:{' '}
+                <strong>
+                  {selectedCrimes
+                    .map((s) => crimeList.find((c) => c.slug === s)?.label || s)
+                    .join(', ')}
+                </strong>
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Leaflet Map */}
+        <MapContainer
+          center={[22.4, 80.5]}
+          zoom={5}
+          minZoom={4}
+          maxZoom={13}
+          preferCanvas={true}
+          zoomControl={false}
+          className="w-full h-full"
+        >
+          <TileLayer
+            attribution="&copy; OpenStreetMap &copy; CARTO"
+            url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+          />
+          <FitIndiaView selectedState={selectedState} geoJson={geoJson} />
+
+          {geoJson && (
+            <GeoJSON
+              key={`${layerMode}-${selectedState}-${selectedCrimes.join(',')}-${choropleth.length}-${totalMatching}`}
+              data={geoJson}
+              style={getStateStyle}
+              onEachFeature={onEachState}
+            />
+          )}
+
+          {layerMode !== 'choropleth' &&
+            points.map((pt) => (
+              <CircleMarker
+                key={pt.id}
+                center={[pt.latitude, pt.longitude]}
+                radius={selectedCrimes.length === 1 ? 5.5 : 4.5}
+                pathOptions={{
+                  color: '#020617',
+                  weight: 0.8,
+                  fillColor: pt.color,
+                  fillOpacity: 0.88,
+                }}
+                eventHandlers={{
+                  click: () => setActiveCaseId(pt.id),
+                }}
+              >
+                <Tooltip direction="top" offset={[0, -4]}>
+                  <div className="max-w-xs space-y-0.5">
+                    <div className="font-bold text-slate-100 leading-snug">{pt.case_title}</div>
+                    <div className="text-[11px] text-slate-300">
+                      {[pt.city, pt.district, pt.state].filter(Boolean).join(', ')}
+                    </div>
+                    <div className="flex items-center gap-1.5 text-[11px] pt-0.5">
+                      <span
+                        className="w-2 h-2 rounded-full inline-block"
+                        style={{ backgroundColor: pt.color }}
+                      />
+                      <span className="font-semibold text-white">{pt.primary_crime_display}</span>
+                      <span className="text-slate-400">· {pt.court_level}</span>
+                    </div>
+                    {pt.ipc_sections.length > 0 && (
+                      <div className="text-[10px] font-mono text-amber-300">
+                        IPC: {pt.ipc_sections.slice(0, 5).join(', ')}
+                      </div>
+                    )}
+                    <div className="text-[10px] text-indigo-300 pt-0.5">Click pin for full case →</div>
+                  </div>
+                </Tooltip>
+              </CircleMarker>
+            ))}
+        </MapContainer>
+
+        {/* Bottom-Right Interactive Color Legend */}
+        {activeLegendItems.length > 0 && (
+          <div className="absolute bottom-4 right-4 z-[800] bg-slate-900/92 backdrop-blur-md border border-slate-700/80 rounded-xl p-3.5 shadow-2xl max-w-xs">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">
+              Crime Color Legend (Visible Pins)
+            </div>
+            <div className="space-y-1.5">
+              {activeLegendItems.map((item) => (
+                <button
+                  key={item.slug}
+                  onClick={() => toggleCrime(item.slug)}
+                  className="w-full flex items-center justify-between gap-3 text-xs hover:bg-slate-800/70 px-1.5 py-0.5 rounded transition-colors text-left"
+                >
+                  <span className="flex items-center gap-2 truncate">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: item.color }}
+                    />
+                    <span className="text-slate-200 truncate">{item.label}</span>
+                  </span>
+                  <span className="font-mono text-[11px] text-slate-400">
+                    {item.count.toLocaleString()}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Slide-out Case Detail Drawer */}
+      <CaseDetailDrawer caseId={activeCaseId} onClose={() => setActiveCaseId(null)} />
+    </div>
+  )
+}
