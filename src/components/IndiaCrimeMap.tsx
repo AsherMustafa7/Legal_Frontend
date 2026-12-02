@@ -23,8 +23,9 @@ interface IndiaCrimeMapProps {
   filtersMeta: FiltersMetadata | null
 }
 
-type LayerMode = 'both' | 'choropleth' | 'pins'
+type LayerMode = 'both' | 'choropleth' | 'pins' | 'heatmap'
 type BasemapMode = 'dark' | 'osm' | 'minimal'
+type MetricMode = 'raw' | 'per_capita'
 
 function FitIndiaView({ selectedState, geoJson }: { selectedState: string; geoJson: GeoJSON.FeatureCollection | null }) {
   const map = useMap()
@@ -54,6 +55,7 @@ export default function IndiaCrimeMap({ filtersMeta }: IndiaCrimeMapProps) {
   const [search, setSearch] = useState<string>('')
   const [layerMode, setLayerMode] = useState<LayerMode>('both')
   const [basemap, setBasemap] = useState<BasemapMode>('dark')
+  const [metricMode, setMetricMode] = useState<MetricMode>('raw')
   const [showAllCrimes, setShowAllCrimes] = useState(false)
 
   // Selected Case Drawer
@@ -105,10 +107,49 @@ export default function IndiaCrimeMap({ filtersMeta }: IndiaCrimeMapProps) {
     return m
   }, [choropleth])
 
-  const maxStateCases = useMemo(
-    () => Math.max(1, ...choropleth.map((s) => s.total_cases)),
-    [choropleth],
-  )
+  const maxStateMetric = useMemo(() => {
+    if (metricMode === 'per_capita') {
+      return Math.max(1, ...choropleth.map((s) => s.cases_per_10m ?? 0))
+    }
+    return Math.max(1, ...choropleth.map((s) => s.total_cases))
+  }, [choropleth, metricMode])
+
+  // Spatial density clusters for Heatmap mode (groups nearby pins into 0.45-deg cells)
+  const heatCells = useMemo(() => {
+    if (layerMode !== 'heatmap') return []
+    const buckets = new Map<
+      string,
+      { latSum: number; lonSum: number; count: number; color: string; state: string; topCrime: string }
+    >()
+    for (const pt of points) {
+      const key = `${Math.round(pt.latitude * 2.2)}:${Math.round(pt.longitude * 2.2)}`
+      const existing = buckets.get(key)
+      if (existing) {
+        existing.latSum += pt.latitude
+        existing.lonSum += pt.longitude
+        existing.count += 1
+      } else {
+        buckets.set(key, {
+          latSum: pt.latitude,
+          lonSum: pt.longitude,
+          count: 1,
+          color: pt.color,
+          state: pt.state || '',
+          topCrime: pt.primary_crime_display,
+        })
+      }
+    }
+    const list = Array.from(buckets.values()).map((b) => ({
+      lat: b.latSum / b.count,
+      lon: b.lonSum / b.count,
+      count: b.count,
+      color: b.color,
+      state: b.state,
+      topCrime: b.topCrime,
+    }))
+    const maxCnt = Math.max(1, ...list.map((x) => x.count))
+    return list.map((x) => ({ ...x, intensity: x.count / maxCnt }))
+  }, [points, layerMode])
 
   const toggleCrime = (slug: string) => {
     setSelectedCrimes((prev) =>
@@ -153,7 +194,9 @@ export default function IndiaCrimeMap({ filtersMeta }: IndiaCrimeMapProps) {
       }
     }
 
-    const intensity = Math.min(1, Math.sqrt(stat.total_cases / maxStateCases))
+    const metricVal =
+      metricMode === 'per_capita' ? (stat.cases_per_10m ?? 0) : stat.total_cases
+    const intensity = Math.min(1, Math.sqrt(metricVal / maxStateMetric))
     // When a single crime is selected, shade with that crime's semantic color (e.g. Red for Murder)
     const activeSingleColor =
       selectedCrimes.length === 1
@@ -162,7 +205,12 @@ export default function IndiaCrimeMap({ filtersMeta }: IndiaCrimeMapProps) {
 
     return {
       fillColor: activeSingleColor,
-      fillOpacity: layerMode === 'choropleth' ? 0.18 + intensity * 0.62 : 0.1 + intensity * 0.34,
+      fillOpacity:
+        layerMode === 'choropleth'
+          ? 0.18 + intensity * 0.62
+          : layerMode === 'heatmap'
+            ? 0.06 + intensity * 0.16
+            : 0.1 + intensity * 0.34,
       color: isSelected ? '#ffffff' : '#64748b',
       weight: isSelected ? 2.5 : 1.1,
     }
@@ -173,12 +221,18 @@ export default function IndiaCrimeMap({ filtersMeta }: IndiaCrimeMapProps) {
     const canonState = props.canonical_state || props.ST_NM || 'Unknown'
     const stat = choroplethByState.get(canonState)
 
+    const rateLine =
+      stat?.cases_per_10m != null
+        ? `<div style="color:#c084fc;font-size:11px;margin-bottom:4px">Per-Capita: <b>${stat.cases_per_10m.toFixed(1)}</b> cases / 10M pop.</div>`
+        : ''
+
     const tooltipHtml = stat
-      ? `<div style="min-width:175px">
+      ? `<div style="min-width:185px">
            <div style="font-weight:700;font-size:13px;margin-bottom:4px;color:#f8fafc">${canonState}</div>
-           <div style="color:#cbd5e1;font-size:11px;margin-bottom:4px">
+           <div style="color:#cbd5e1;font-size:11px;margin-bottom:2px">
              <b>${stat.total_cases.toLocaleString()}</b> cases (SC: ${stat.supreme_court_count.toLocaleString()} · HC: ${stat.high_court_count.toLocaleString()})
            </div>
+           ${rateLine}
            <div style="font-size:11px;display:flex;align-items:center;gap:6px">
              <span style="width:8px;height:8px;border-radius:999px;display:inline-block;background:${stat.dominant_crime_color}"></span>
              <span>Top: <b>${stat.dominant_crime_display}</b> (${stat.dominant_crime_count.toLocaleString()})</span>
@@ -409,20 +463,48 @@ export default function IndiaCrimeMap({ filtersMeta }: IndiaCrimeMapProps) {
             <label className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5 mb-2">
               <Layers className="w-3.5 h-3.5" /> Map Layer Mode
             </label>
-            <div className="grid grid-cols-3 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
+            <div className="grid grid-cols-4 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
               {(
                 [
                   { id: 'both', label: 'Both' },
                   { id: 'choropleth', label: 'States' },
                   { id: 'pins', label: 'Pins' },
+                  { id: 'heatmap', label: 'Heat' },
                 ] as { id: LayerMode; label: string }[]
               ).map((m) => (
                 <button
                   key={m.id}
                   onClick={() => setLayerMode(m.id)}
-                  className={`py-1.5 rounded-lg text-xs font-medium transition-all ${
+                  className={`py-1.5 rounded-lg text-[11px] font-medium transition-all ${
                     layerMode === m.id
                       ? 'bg-slate-800 text-white border border-slate-700'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Choropleth Normalization Metric */}
+          <div>
+            <label className="text-xs font-semibold uppercase tracking-wider text-slate-400 block mb-2">
+              State Shading Metric
+            </label>
+            <div className="grid grid-cols-2 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
+              {(
+                [
+                  { id: 'raw', label: 'Raw Count' },
+                  { id: 'per_capita', label: 'Per 10M Pop.' },
+                ] as { id: MetricMode; label: string }[]
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  onClick={() => setMetricMode(m.id)}
+                  className={`py-1.5 rounded-lg text-xs font-medium transition-all ${
+                    metricMode === m.id
+                      ? 'bg-purple-600 text-white shadow'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
@@ -559,14 +641,47 @@ export default function IndiaCrimeMap({ filtersMeta }: IndiaCrimeMapProps) {
 
           {geoJson && (
             <GeoJSON
-              key={`${layerMode}-${selectedState}-${selectedCrimes.join(',')}-${choropleth.length}-${totalMatching}`}
+              key={`${layerMode}-${metricMode}-${selectedState}-${selectedCrimes.join(',')}-${choropleth.length}-${totalMatching}`}
               data={geoJson}
               style={getStateStyle}
               onEachFeature={onEachState}
             />
           )}
 
-          {layerMode !== 'choropleth' &&
+          {layerMode === 'heatmap' &&
+            heatCells.map((cell, idx) => {
+              const r = 10 + Math.sqrt(cell.intensity) * 28
+              const heatColor =
+                cell.intensity > 0.6
+                  ? '#ef4444'
+                  : cell.intensity > 0.3
+                    ? '#f97316'
+                    : '#eab308'
+              return (
+                <CircleMarker
+                  key={`heat-${idx}`}
+                  center={[cell.lat, cell.lon]}
+                  radius={r}
+                  pathOptions={{
+                    stroke: false,
+                    fillColor: selectedCrimes.length === 1 ? cell.color : heatColor,
+                    fillOpacity: 0.25 + cell.intensity * 0.48,
+                  }}
+                >
+                  <Tooltip direction="top">
+                    <div className="text-xs">
+                      <div className="font-bold text-white">{cell.state || 'Hotspot Cluster'}</div>
+                      <div className="text-slate-300">
+                        <strong>{cell.count.toLocaleString()}</strong> plotted cases in cell
+                      </div>
+                      <div className="text-[11px] text-amber-300">Sample crime: {cell.topCrime}</div>
+                    </div>
+                  </Tooltip>
+                </CircleMarker>
+              )
+            })}
+
+          {(layerMode === 'both' || layerMode === 'pins') &&
             points.map((pt) => (
               <CircleMarker
                 key={pt.id}

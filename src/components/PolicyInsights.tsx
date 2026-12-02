@@ -29,6 +29,7 @@ interface PolicyInsightsProps {
 export default function PolicyInsights({ filtersMeta }: PolicyInsightsProps) {
   const [courtLevel, setCourtLevel] = useState<string>('all')
   const [selectedState, setSelectedState] = useState<string>('all')
+  const [stateMetric, setStateMetric] = useState<'raw' | 'per_capita'>('raw')
   const [data, setData] = useState<RegionalInsightsResponse | null>(null)
   const [loading, setLoading] = useState(true)
 
@@ -176,46 +177,107 @@ export default function PolicyInsights({ filtersMeta }: PolicyInsightsProps) {
           {/* Charts Grid 1: Top States (SC vs HC) & Top Crime Categories */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="p-5 rounded-2xl bg-slate-900/90 border border-slate-800">
-              <h3 className="text-sm font-bold text-white mb-1">
-                Top States by Case Volume (Supreme Court vs High Court)
-              </h3>
-              <p className="text-xs text-slate-400 mb-4">
-                Highlights jurisdictional volume across India&apos;s highest judicial tiers.
-              </p>
-              <div className="h-72">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart
-                    data={data.top_states.slice(0, 12)}
-                    layout="vertical"
-                    margin={{ left: 20, right: 16 }}
+              <div className="flex items-start justify-between gap-2 mb-1">
+                <div>
+                  <h3 className="text-sm font-bold text-white">
+                    {stateMetric === 'raw'
+                      ? 'Top States by Case Volume (SC vs HC)'
+                      : 'Top States Normalized per 10M Population'}
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    {stateMetric === 'raw'
+                      ? "Highlights raw jurisdictional volume across India's judicial tiers."
+                      : 'Adjusts for state population to reveal true per-capita filing intensity.'}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1 bg-slate-950 p-0.5 rounded-lg border border-slate-800 shrink-0 text-[11px]">
+                  <button
+                    onClick={() => setStateMetric('raw')}
+                    className={`px-2 py-1 rounded-md font-semibold ${
+                      stateMetric === 'raw' ? 'bg-indigo-600 text-white' : 'text-slate-400'
+                    }`}
                   >
-                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                    <XAxis type="number" stroke="#94a3b8" fontSize={11} />
-                    <YAxis
-                      type="category"
-                      dataKey="state"
-                      width={110}
-                      stroke="#cbd5e1"
-                      fontSize={11}
-                    />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: '#0f172a',
-                        borderColor: '#334155',
-                        borderRadius: '10px',
-                        fontSize: '12px',
-                      }}
-                    />
-                    <Legend wrapperStyle={{ fontSize: '11px' }} />
-                    <Bar dataKey="supreme_court_count" stackId="a" name="Supreme Court" fill="#38bdf8" />
-                    <Bar
-                      dataKey="high_court_count"
-                      stackId="a"
-                      name="High Court"
-                      fill="#10b981"
-                      radius={[0, 6, 6, 0]}
-                    />
-                  </BarChart>
+                    Raw
+                  </button>
+                  <button
+                    onClick={() => setStateMetric('per_capita')}
+                    className={`px-2 py-1 rounded-md font-semibold ${
+                      stateMetric === 'per_capita' ? 'bg-indigo-600 text-white' : 'text-slate-400'
+                    }`}
+                  >
+                    Per 10M
+                  </button>
+                </div>
+              </div>
+              <div className="h-72 mt-3">
+                <ResponsiveContainer width="100%" height="100%">
+                  {stateMetric === 'raw' ? (
+                    <BarChart
+                      data={data.top_states.slice(0, 12)}
+                      layout="vertical"
+                      margin={{ left: 20, right: 16 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                      <XAxis type="number" stroke="#94a3b8" fontSize={11} />
+                      <YAxis
+                        type="category"
+                        dataKey="state"
+                        width={110}
+                        stroke="#cbd5e1"
+                        fontSize={11}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: '#0f172a',
+                          borderColor: '#334155',
+                          borderRadius: '10px',
+                          fontSize: '12px',
+                        }}
+                      />
+                      <Legend wrapperStyle={{ fontSize: '11px' }} />
+                      <Bar dataKey="supreme_court_count" stackId="a" name="Supreme Court" fill="#38bdf8" />
+                      <Bar
+                        dataKey="high_court_count"
+                        stackId="a"
+                        name="High Court"
+                        fill="#10b981"
+                        radius={[0, 6, 6, 0]}
+                      />
+                    </BarChart>
+                  ) : (
+                    <BarChart
+                      data={[...data.top_states]
+                        .filter((s) => (s.cases_per_10m ?? 0) > 0)
+                        .sort((a, b) => (b.cases_per_10m ?? 0) - (a.cases_per_10m ?? 0))
+                        .slice(0, 12)}
+                      layout="vertical"
+                      margin={{ left: 20, right: 16 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                      <XAxis type="number" stroke="#94a3b8" fontSize={11} />
+                      <YAxis
+                        type="category"
+                        dataKey="state"
+                        width={110}
+                        stroke="#cbd5e1"
+                        fontSize={11}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: '#0f172a',
+                          borderColor: '#334155',
+                          borderRadius: '10px',
+                          fontSize: '12px',
+                        }}
+                      />
+                      <Bar
+                        dataKey="cases_per_10m"
+                        name="Cases per 10M Pop."
+                        fill="#a855f7"
+                        radius={[0, 6, 6, 0]}
+                      />
+                    </BarChart>
+                  )}
                 </ResponsiveContainer>
               </div>
             </div>
@@ -265,11 +327,13 @@ export default function PolicyInsights({ filtersMeta }: PolicyInsightsProps) {
           {/* Charts Grid 2: Top IPC Sections & Yearly Trend */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="p-5 rounded-2xl bg-slate-900/90 border border-slate-800">
-              <h3 className="text-sm font-bold text-white mb-1">Most Frequently Cited IPC Sections</h3>
+              <h3 className="text-sm font-bold text-white mb-1">
+                Most Frequently Cited IPC Sections (with BNS 2023 Equivalents)
+              </h3>
               <p className="text-xs text-slate-400 mb-4">
-                Substantive Indian Penal Code provisions appearing across judgments.
+                Substantive Indian Penal Code provisions mapped to the Bharatiya Nyaya Sanhita (2023).
               </p>
-              <div className="h-64">
+              <div className="h-56">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={data.top_ipc_sections.slice(0, 12)}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
@@ -286,6 +350,21 @@ export default function PolicyInsights({ filtersMeta }: PolicyInsightsProps) {
                     <Bar dataKey="count" name="Citations" fill="#f59e0b" radius={[6, 6, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {data.top_ipc_sections
+                  .filter((s) => s.bns)
+                  .slice(0, 6)
+                  .map((s) => (
+                    <span
+                      key={s.section}
+                      className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-[11px] font-mono text-slate-300"
+                      title={s.offence || undefined}
+                    >
+                      <span className="text-amber-300">{s.section}</span> →{' '}
+                      <span className="text-emerald-300">{s.bns}</span>
+                    </span>
+                  ))}
               </div>
             </div>
 

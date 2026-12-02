@@ -211,8 +211,27 @@ export default function CaseDetailDrawer({ caseId, onClose }: CaseDetailDrawerPr
               <div>
                 <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
                   <BookOpen className="w-3.5 h-3.5 text-amber-400" />
-                  IPC Sections ({detail.ipc_sections.length})
+                  IPC Sections & BNS 2023 Crosswalk ({detail.ipc_sections.length})
                 </div>
+                {detail.ipc_bns_mappings && detail.ipc_bns_mappings.length > 0 && (
+                  <div className="space-y-1.5 mb-2.5">
+                    {detail.ipc_bns_mappings.map((m) => (
+                      <div
+                        key={m.ipc}
+                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-amber-950/30 border border-amber-800/40 text-xs"
+                      >
+                        <div className="flex items-center gap-1.5 font-mono shrink-0">
+                          <span className="text-amber-300 font-semibold">IPC §{m.ipc}</span>
+                          <span className="text-slate-500">→</span>
+                          <span className="text-emerald-300 font-semibold">BNS §{m.bns}</span>
+                        </div>
+                        <span className="text-slate-300 text-[11px] truncate text-right">
+                          {m.offence}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <div className="flex flex-wrap gap-1.5">
                   {detail.ipc_sections.length > 0 ? (
                     detail.ipc_sections.map((sec) => (

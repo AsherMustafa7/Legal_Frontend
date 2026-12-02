@@ -9,9 +9,16 @@ import {
   ResponsiveContainer,
   Cell,
   Legend,
+  ScatterChart,
+  Scatter,
+  ZAxis,
 } from 'recharts'
-import { FlaskConical, Play, Loader2, Award, GitCompare, Sparkles } from 'lucide-react'
-import { api, type ClusteringRunDTO } from '../api/client'
+import { FlaskConical, Play, Loader2, Award, GitCompare, Sparkles, Compass } from 'lucide-react'
+import {
+  api,
+  type ClusteringRunDTO,
+  type ClusterProjectionResponse,
+} from '../api/client'
 
 const ALGO_COLORS: Record<string, string> = {
   kmeans: '#6366f1',
@@ -42,6 +49,11 @@ export default function ClusteringLab() {
   const [expMaxCases, setExpMaxCases] = useState<number>(500)
   const [expAlgos, setExpAlgos] = useState<string[]>(['kmeans', 'gmm', 'lda', 'dbscan'])
 
+  // 2D Cluster Embedding Scatter Plot
+  const [projAlgo, setProjAlgo] = useState<string>('kmeans')
+  const [projection, setProjection] = useState<ClusterProjectionResponse | null>(null)
+  const [loadingProj, setLoadingProj] = useState<boolean>(false)
+
   const loadRuns = () => {
     setLoading(true)
     api
@@ -54,6 +66,28 @@ export default function ClusteringLab() {
   useEffect(() => {
     loadRuns()
   }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    setLoadingProj(true)
+    api
+      .getClusteringProjection({
+        corpus_scope: scope,
+        algorithm: projAlgo,
+        k: expK,
+        max_cases: 260,
+      })
+      .then((res) => {
+        if (!cancelled) setProjection(res)
+      })
+      .catch(console.error)
+      .finally(() => {
+        if (!cancelled) setLoadingProj(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [scope, projAlgo, expK])
 
   // Keep latest run per algorithm for the active corpus scope
   const scopedRuns = useMemo(() => {
@@ -433,6 +467,91 @@ export default function ClusteringLab() {
               </div>
             </div>
           )}
+
+          {/* 2D Interactive Cluster Projection Scatter Plot */}
+          <div className="p-5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Compass className="w-4 h-4 text-sky-400" />
+                  2D Legal Embedding Cluster Map
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Interactive 2D projection ({projection?.embedding_method || 'TF-IDF + SVD-2D'}) of{' '}
+                  {projection?.num_points || 0} judgments colored by crime category. Hover any point
+                  to inspect its case title and assigned cluster.
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 self-start">
+                {['kmeans', 'gmm', 'lda', 'dbscan'].map((a) => (
+                  <button
+                    key={a}
+                    onClick={() => setProjAlgo(a)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
+                      projAlgo === a
+                        ? 'text-white shadow'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                    style={projAlgo === a ? { backgroundColor: ALGO_COLORS[a] } : undefined}
+                  >
+                    {ALGO_LABELS[a]}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {loadingProj ? (
+              <div className="h-72 flex items-center justify-center text-xs text-slate-400 gap-2">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Projecting judgment embeddings to 2D…
+              </div>
+            ) : projection && projection.points.length > 0 ? (
+              <div className="h-80">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ScatterChart margin={{ top: 10, right: 20, bottom: 10, left: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                    <XAxis type="number" dataKey="x" name="Dim 1" stroke="#64748b" fontSize={11} />
+                    <YAxis type="number" dataKey="y" name="Dim 2" stroke="#64748b" fontSize={11} />
+                    <ZAxis range={[45, 45]} />
+                    <Tooltip
+                      cursor={{ strokeDasharray: '3 3', stroke: '#475569' }}
+                      content={({ active, payload }) => {
+                        if (!active || !payload || !payload.length) return null
+                        const p = payload[0].payload
+                        return (
+                          <div className="p-2.5 rounded-xl bg-slate-950/95 border border-slate-700 text-xs max-w-xs shadow-xl space-y-1">
+                            <div className="font-bold text-white leading-snug">{p.case_title}</div>
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className="w-2.5 h-2.5 rounded-full inline-block"
+                                style={{ backgroundColor: p.color }}
+                              />
+                              <span className="text-slate-200 font-semibold">
+                                {p.primary_crime_display}
+                              </span>
+                            </div>
+                            <div className="text-slate-400 text-[11px]">
+                              Cluster #{p.cluster_id} ({p.cluster_label}) · {p.court_level}
+                              {p.state ? ` · ${p.state}` : ''}
+                            </div>
+                          </div>
+                        )
+                      }}
+                    />
+                    <Scatter data={projection.points} fill="#6366f1">
+                      {projection.points.map((pt) => (
+                        <Cell key={pt.id} fill={pt.color} fillOpacity={0.85} />
+                      ))}
+                    </Scatter>
+                  </ScatterChart>
+                </ResponsiveContainer>
+              </div>
+            ) : (
+              <div className="h-60 flex items-center justify-center text-xs text-slate-500">
+                No projection points available.
+              </div>
+            )}
+          </div>
         </>
       )}
     </div>
