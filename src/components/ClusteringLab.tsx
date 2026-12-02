@@ -13,9 +13,10 @@ import {
   Scatter,
   ZAxis,
 } from 'recharts'
-import { FlaskConical, Play, Loader2, Award, GitCompare, Sparkles, Compass } from 'lucide-react'
+import { FlaskConical, Play, Loader2, Award, GitCompare, Sparkles, Compass, Lock } from 'lucide-react'
 import {
   api,
+  type AutoClusterStatus,
   type ClusteringRunDTO,
   type ClusterProjectionResponse,
 } from '../api/client'
@@ -48,6 +49,8 @@ export default function ClusteringLab() {
   const [expK, setExpK] = useState<number>(8)
   const [expMaxCases, setExpMaxCases] = useState<number>(500)
   const [expAlgos, setExpAlgos] = useState<string[]>(['kmeans', 'gmm', 'lda', 'dbscan'])
+  const [adminKey, setAdminKey] = useState<string>('')
+  const [autoStatus, setAutoStatus] = useState<AutoClusterStatus | null>(null)
 
   // 2D Cluster Embedding Scatter Plot
   const [projAlgo, setProjAlgo] = useState<string>('kmeans')
@@ -56,9 +59,11 @@ export default function ClusteringLab() {
 
   const loadRuns = () => {
     setLoading(true)
-    api
-      .getClusteringRuns()
-      .then((res) => setRuns(res.runs))
+    Promise.all([api.getClusteringRuns(), api.getAutoClusterStatus()])
+      .then(([res, st]) => {
+        setRuns(res.runs)
+        setAutoStatus(st)
+      })
       .catch(console.error)
       .finally(() => setLoading(false))
   }
@@ -127,12 +132,15 @@ export default function ClusteringLab() {
     setRunningExp(true)
     setExpError(null)
     try {
-      await api.runClusteringExperiment({
-        corpus_scope: expScope,
-        algorithms: expAlgos,
-        k: expK,
-        max_cases: expMaxCases,
-      })
+      await api.runClusteringExperiment(
+        {
+          corpus_scope: expScope,
+          algorithms: expAlgos,
+          k: expK,
+          max_cases: expMaxCases,
+        },
+        adminKey.trim() || undefined,
+      )
       setScope(expScope)
       loadRuns()
     } catch (err) {
@@ -181,6 +189,37 @@ export default function ClusteringLab() {
         </div>
       </div>
 
+      {/* Threshold-Triggered Automatic ML Re-Clustering Progress Bar */}
+      {autoStatus && (
+        <section className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="font-bold text-white flex items-center gap-2">
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  autoStatus.is_clustering_running ? 'bg-amber-400 animate-pulse' : 'bg-emerald-400'
+                }`}
+              />
+              Automatic Threshold ML Re-Clustering Queue
+            </div>
+            <div className="text-slate-300 font-mono">
+              <strong className="text-indigo-300">{autoStatus.pending_new_cases}</strong> /{' '}
+              {autoStatus.threshold} new unique cases ({autoStatus.progress_pct}%)
+            </div>
+          </div>
+          <div className="w-full h-2.5 rounded-full bg-slate-950 border border-slate-800 overflow-hidden">
+            <div
+              className="h-full bg-gradient-to-r from-indigo-500 to-emerald-400 transition-all duration-500"
+              style={{ width: `${Math.max(2, autoStatus.progress_pct)}%` }}
+            />
+          </div>
+          <p className="text-[11px] text-slate-400">
+            Duplicates and non-legal PDFs are ignored. Once {autoStatus.threshold} new unique Indian
+            judgments accumulate across uploads, K-Means, GMM, LDA, and DBSCAN automatically run in
+            the background and stamp consensus labels onto cases.
+          </p>
+        </section>
+      )}
+
       {/* Live Experiment Runner */}
       <section className="p-5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -190,18 +229,32 @@ export default function ClusteringLab() {
               Run Live Comparative Clustering Experiment
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Execute TF-IDF + SVD clustering live on the SQLite corpus and recompute Silhouette, CH, DB,
-              and Pairwise ARI/NMI scores.
+              Execute TF-IDF + SVD clustering live on the database, stamp per-case consensus labels,
+              and recompute Silhouette, CH, DB, and Pairwise ARI/NMI scores.
             </p>
           </div>
-          <button
-            onClick={handleRunExperiment}
-            disabled={runningExp}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-semibold shadow-lg shadow-indigo-500/20 transition-all self-start"
-          >
-            {runningExp ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
-            {runningExp ? 'Running Algorithms…' : 'Run Experiment'}
-          </button>
+          <div className="flex items-center gap-2 self-start">
+            {autoStatus?.admin_key_required && (
+              <div className="relative">
+                <Lock className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                <input
+                  type="password"
+                  value={adminKey}
+                  onChange={(e) => setAdminKey(e.target.value)}
+                  placeholder="Admin key…"
+                  className="bg-slate-950 border border-slate-700 rounded-xl pl-8 pr-3 py-2 text-xs text-slate-100 w-36"
+                />
+              </div>
+            )}
+            <button
+              onClick={handleRunExperiment}
+              disabled={runningExp}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-semibold shadow-lg shadow-indigo-500/20 transition-all"
+            >
+              {runningExp ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
+              {runningExp ? 'Running Algorithms…' : 'Run Experiment'}
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">

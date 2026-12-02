@@ -12,8 +12,10 @@ import {
   Cpu,
   BookOpen,
   Layers,
+  FolderUp,
+  ShieldCheck,
 } from 'lucide-react'
-import { api, type ExtractionResult } from '../api/client'
+import { api, type BatchUploadResult, type ExtractionResult } from '../api/client'
 
 interface PdfExtractorStudioProps {
   ollamaAvailable: boolean
@@ -40,15 +42,17 @@ export default function PdfExtractorStudio({
   ollamaAvailable,
   onCaseSaved,
 }: PdfExtractorStudioProps) {
-  const [mode, setMode] = useState<'pdf' | 'text'>('pdf')
+  const [mode, setMode] = useState<'pdf' | 'batch' | 'text'>('pdf')
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  const [batchFiles, setBatchFiles] = useState<File[]>([])
   const [rawText, setRawText] = useState<string>('')
   const [fileName, setFileName] = useState<string>('judgment_excerpt.txt')
   const [useOllama, setUseOllama] = useState<boolean>(true)
-  const [saveToDb, setSaveToDb] = useState<boolean>(false)
+  const [saveToDb, setSaveToDb] = useState<boolean>(true)
   const [loading, setLoading] = useState<boolean>(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<ExtractionResult | null>(null)
+  const [batchResult, setBatchResult] = useState<BatchUploadResult | null>(null)
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0] || null
@@ -56,10 +60,29 @@ export default function PdfExtractorStudio({
     setError(null)
   }
 
+  const handleBatchFilesChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const list = Array.from(e.target.files || []).slice(0, 20)
+    setBatchFiles(list)
+    setError(null)
+  }
+
   const runExtraction = async () => {
     setError(null)
     setLoading(true)
     try {
+      if (mode === 'batch') {
+        if (batchFiles.length === 0) {
+          throw new Error('Please choose between 1 and 20 Indian court .pdf files.')
+        }
+        const bres = await api.extractBatchPdfs(batchFiles, saveToDb)
+        setBatchResult(bres)
+        setResult(null)
+        if (bres.summary.inserted > 0 || bres.summary.enriched > 0) {
+          onCaseSaved()
+        }
+        return
+      }
+
       let res: ExtractionResult
       if (mode === 'pdf') {
         if (!selectedFile) {
@@ -77,6 +100,7 @@ export default function PdfExtractorStudio({
           save_to_db: saveToDb,
         })
       }
+      setBatchResult(null)
       setResult(res)
       if (res.saved_case_id) {
         onCaseSaved()
@@ -120,24 +144,33 @@ export default function PdfExtractorStudio({
         {/* Left Input Panel */}
         <div className="lg:col-span-5 p-5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-4 self-start">
           {/* Mode Toggle */}
-          <div className="grid grid-cols-2 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
+          <div className="grid grid-cols-3 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
             <button
               onClick={() => setMode('pdf')}
-              className={`inline-flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-semibold transition-all ${
+              className={`inline-flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold transition-all ${
                 mode === 'pdf' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
               <FileUp className="w-3.5 h-3.5" />
-              Upload PDF
+              Single PDF
+            </button>
+            <button
+              onClick={() => setMode('batch')}
+              className={`inline-flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold transition-all ${
+                mode === 'batch' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <FolderUp className="w-3.5 h-3.5" />
+              Multi-PDF (20)
             </button>
             <button
               onClick={() => setMode('text')}
-              className={`inline-flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-semibold transition-all ${
+              className={`inline-flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold transition-all ${
                 mode === 'text' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
               <FileText className="w-3.5 h-3.5" />
-              Paste Judgment Text
+              Paste Text
             </button>
           </div>
 
@@ -183,8 +216,28 @@ export default function PdfExtractorStudio({
               </div>
               <div className="text-xs text-slate-400 mt-1">
                 {selectedFile
-                  ? `${(selectedFile.size / 1024).toFixed(1)} KB ready for extraction`
-                  : 'Supports digital PDFs (PyMuPDF / pdfplumber) + optional OCR'}
+                  ? `${(selectedFile.size / 1024).toFixed(1)} KB ready · Legal Gatekeeper + 3-Layer Dedup active`
+                  : 'Max 10 MB · Parsed in memory (zero raw PDFs kept on disk)'}
+              </div>
+            </label>
+          ) : mode === 'batch' ? (
+            <label className="block border-2 border-dashed border-slate-700 hover:border-emerald-500 rounded-2xl p-8 text-center cursor-pointer bg-slate-950/60 transition-colors">
+              <input
+                type="file"
+                accept=".pdf,application/pdf"
+                multiple
+                onChange={handleBatchFilesChange}
+                className="hidden"
+              />
+              <FolderUp className="w-8 h-8 text-emerald-400 mx-auto mb-2" />
+              <div className="text-sm font-semibold text-slate-200">
+                {batchFiles.length > 0
+                  ? `${batchFiles.length} PDF file(s) selected`
+                  : 'Select up to 20 Indian Court PDFs at once'}
+              </div>
+              <div className="text-xs text-slate-400 mt-1">
+                Automatically rejects non-legal PDFs, skips duplicates, and queues ML re-clustering
+                once threshold is reached.
               </div>
             </label>
           ) : (
@@ -255,7 +308,111 @@ export default function PdfExtractorStudio({
 
         {/* Right Extraction Result Panel */}
         <div className="lg:col-span-7 space-y-4">
-          {!result ? (
+          {batchResult ? (
+            <div className="p-6 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                  <ShieldCheck className="w-5 h-5 text-emerald-400" />
+                  Batch Upload Report ({batchResult.summary.total_uploaded} PDFs)
+                </h3>
+                {batchResult.batch_id && (
+                  <span className="text-xs font-mono px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                    Batch #{batchResult.batch_id}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center text-xs">
+                <div className="p-2.5 rounded-xl bg-emerald-950/50 border border-emerald-800/50">
+                  <div className="text-lg font-extrabold text-emerald-300">
+                    {batchResult.summary.inserted}
+                  </div>
+                  <div className="text-[11px] text-slate-400">New Unique</div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-sky-950/50 border border-sky-800/50">
+                  <div className="text-lg font-extrabold text-sky-300">
+                    {batchResult.summary.enriched}
+                  </div>
+                  <div className="text-[11px] text-slate-400">Enriched</div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-amber-950/50 border border-amber-800/50">
+                  <div className="text-lg font-extrabold text-amber-300">
+                    {batchResult.summary.duplicates_skipped}
+                  </div>
+                  <div className="text-[11px] text-slate-400">Duplicates</div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-rose-950/50 border border-rose-800/50">
+                  <div className="text-lg font-extrabold text-rose-300">
+                    {batchResult.summary.rejected_non_legal}
+                  </div>
+                  <div className="text-[11px] text-slate-400">Non-Legal</div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800">
+                  <div className="text-lg font-extrabold text-slate-300">
+                    {batchResult.summary.failed}
+                  </div>
+                  <div className="text-[11px] text-slate-400">Failed</div>
+                </div>
+              </div>
+
+              {/* Live Auto-Clustering Counter */}
+              <div className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 space-y-1.5 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-slate-300 font-semibold">
+                    Auto ML Clustering Threshold Progress
+                  </span>
+                  <span className="font-mono text-indigo-300">
+                    {batchResult.auto_cluster_status.pending_new_cases} /{' '}
+                    {batchResult.auto_cluster_status.threshold} new cases
+                  </span>
+                </div>
+                <div className="w-full h-2 rounded-full bg-slate-900 overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-indigo-500 to-emerald-400"
+                    style={{ width: `${Math.max(3, batchResult.auto_cluster_status.progress_pct)}%` }}
+                  />
+                </div>
+                {batchResult.auto_cluster_status.recluster_triggered && (
+                  <div className="text-emerald-300 text-[11px] font-semibold">
+                    Threshold reached! Background K-Means / GMM / LDA / DBSCAN re-clustering started.
+                  </div>
+                )}
+              </div>
+
+              {/* Per-file Status List */}
+              <div className="max-h-72 overflow-y-auto divide-y divide-slate-800 rounded-xl border border-slate-800 bg-slate-950/60 text-xs">
+                {batchResult.items.map((it, idx) => (
+                  <div key={`${it.file_name}-${idx}`} className="p-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-slate-100 truncate">{it.file_name}</div>
+                      <div className="text-[11px] text-slate-400 truncate">
+                        {it.reason
+                          ? it.reason
+                          : [it.court_name, it.district, it.state, it.primary_crime_display]
+                              .filter(Boolean)
+                              .join(' · ')}
+                      </div>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 uppercase ${
+                        it.status === 'inserted'
+                          ? 'bg-emerald-950 text-emerald-300 border border-emerald-800'
+                          : it.status === 'enriched'
+                            ? 'bg-sky-950 text-sky-300 border border-sky-800'
+                            : it.status === 'duplicate_skipped'
+                              ? 'bg-amber-950 text-amber-300 border border-amber-800'
+                              : it.status === 'rejected_non_legal'
+                                ? 'bg-rose-950 text-rose-300 border border-rose-800'
+                                : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      {it.status.replace(/_/g, ' ')}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : !result ? (
             <div className="h-full min-h-[420px] rounded-2xl bg-slate-900/50 border border-dashed border-slate-800 flex flex-col items-center justify-center p-10 text-center">
               <Scale className="w-10 h-10 text-slate-700 mb-3" />
               <div className="text-sm font-semibold text-slate-300">

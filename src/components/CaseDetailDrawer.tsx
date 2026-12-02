@@ -266,6 +266,47 @@ export default function CaseDetailDrawer({ caseId, onClose }: CaseDetailDrawerPr
                   </div>
                 </div>
               )}
+
+              {(detail.consensus_label || detail.cluster_kmeans || detail.cluster_gmm) && (
+                <div className="p-3.5 rounded-xl bg-indigo-950/35 border border-indigo-800/50 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold uppercase tracking-wider text-indigo-300">
+                      ML Clustering Consensus
+                    </span>
+                    {detail.consensus_label && (
+                      <span className="px-2 py-0.5 rounded-full bg-indigo-600 text-white font-semibold text-[11px]">
+                        {detail.consensus_label.replace(/_/g, ' ')}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px] text-slate-300">
+                    {detail.cluster_kmeans && (
+                      <div>
+                        <span className="text-slate-400">K-Means:</span>{' '}
+                        {detail.cluster_kmeans.replace(/_/g, ' ')}
+                      </div>
+                    )}
+                    {detail.cluster_gmm && (
+                      <div>
+                        <span className="text-slate-400">GMM:</span>{' '}
+                        {detail.cluster_gmm.replace(/_/g, ' ')}
+                      </div>
+                    )}
+                    {detail.cluster_lda && (
+                      <div>
+                        <span className="text-slate-400">LDA:</span>{' '}
+                        {detail.cluster_lda.replace(/_/g, ' ')}
+                      </div>
+                    )}
+                    {detail.cluster_dbscan && (
+                      <div>
+                        <span className="text-slate-400">DBSCAN:</span>{' '}
+                        {detail.cluster_dbscan.replace(/_/g, ' ')}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Judgment Summary */}
