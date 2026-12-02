@@ -1,8 +1,13 @@
-# Legal_Frontend
+# Legal_Frontend — NyayaGeo Interactive Web Dashboard
 
 **Indian Judicial Crime Analytics & Geospatial Intelligence Platform — Interactive Web Dashboard**
 
-> **Branch Policy:** The `main` branch intentionally contains only this `README.md`. All application code lives on the `develop` branch (integrated via `feature/*` branches). After cloning, switch to `develop`:
+### Live Deployment (Try It Right Now!)
+- **Live Website (Vercel):** https://legal-frontend-eta.vercel.app/
+- **Live Backend API & Swagger Docs (Hugging Face Spaces):** https://ashermustafa7-legal-backend.hf.space/docs
+- **Feature-by-Feature Deep-Dive Docs:** [`docs/README.md`](./docs/README.md)
+
+> **Branch Policy:** The `main` branch intentionally contains only this `README.md`. All application code and feature documentation live on the `develop` branch (integrated via `feature/*` branches). After cloning, switch to `develop`:
 > ```bash
 > git checkout develop
 > ```

@@ -1,44 +1,63 @@
 # Feature 03 — Algorithm Clustering Lab, 2D Scatter Plot & Auto-Recluster Tracker
 
-Hey people! Now we're onto `feature/clustering-lab` (plus its 2D scatter plot & live auto-cluster upgrades)!
+Hey people! Now we're onto the data-science playground of NyayaGeo: `feature/clustering-lab` (supercharged with our 2D SVD Cluster Scatter Plot and live Auto-Reclustering progress tracker)!
 
-Now you might think, *"How do you show four unsupervised ML algorithms — K-Means, GMM, LDA, and DBSCAN — plus Silhouette scores, Calinski-Harabasz, Davies-Bouldin, Pairwise ARI/NMI matrices, AND a 2D cluster map without making the screen look like an unreadable spreadsheet?"*
+Now you might think, *"Trying to display K-Means, GMM, LDA, and DBSCAN metrics — Silhouette, Calinski-Harabasz, Davies-Bouldin, Pairwise ARI/NMI agreement, top cluster keywords, a 2D embedding scatter plot, AND a live background auto-reclustering counter — how do you fit all of that on one page without overwhelming people?"*
 
-That's literally what `ClusteringLab.tsx` was designed to make fun and visual! Let's walk through how it works.
+Believe me, it came out super clean! Let's walk through how `ClusteringLab.tsx` organizes all of that into intuitive, interactive visual panels.
 
 ---
 
 ## What Problem Does This Feature Solve?
 
-1. **Side-by-Side Research Evaluation:** Lets you compare how K-Means, GMM, LDA, and DBSCAN perform across **Supreme Court (27,483 cases)**, **High Court (5,427 cases)**, and **Combined** corpora in one interactive view.
-2. **Visualizing High-Dimensional Legal Clusters:** Renders an interactive **2D SVD Cluster Projection** scatter plot (`Recharts`) where every dot is a real Indian judgment positioned by its text similarity, colored by crime/cluster — with rich hover tooltips!
-3. **Real-Time Auto-Reclustering Visibility:** Displays a live progress bar tracking how many new unique PDFs have been uploaded since the last ML run (`0 / 50` → `50 / 50`), plus a safe **Admin Key** field so authorized admins can trigger manual re-clustering on demand without exposing heavy ML jobs to anonymous spam.
+1. **Honest Head-to-Head ML Benchmarking:** Lets researchers compare **K-Means**, **GMM**, **LDA**, and **DBSCAN** side-by-side on **Supreme Court (`27,483` cases)**, **High Court (`5,427` cases)**, and **Combined** corpora — seeing immediately which algorithm yields tighter clusters, higher label coverage, and stronger pairwise agreement!
+2. **Making Unsupervised Clusters Visual (2D SVD Scatter Plot):** Numbers like `Silhouette = 0.24` are abstract; plotting actual judgments as color-coded dots in 2D SVD text space lets anyone *see* how murder, cheating/fraud, property disputes, and environmental cases separate!
+3. **Real-Time Auto-Reclustering Transparency + Safe Admin Controls:** Shows live progress toward the automatic 50-case background ML refresh (`pending_new_cases / threshold`), while letting authorized admins enter their `X-Admin-Key` to run custom live clustering experiments safely!
 
 ---
 
-## File-by-File Breakdown
+## Deep File-by-File Walkthrough
 
-- **`src/components/ClusteringLab.tsx`**
-  - **Live Auto-Clustering Status Banner:**
-    - Fetches `GET /api/clustering/status` on mount and renders the progress bar (`pending_new_cases / threshold`), percentage (`0% → 100%`), active lock indicator (`Running...` vs `Idle`), and last auto-clustered timestamp.
-    - Automatically detects `admin_key_required: true` from the backend and displays a clean password input for `X-Admin-Key` right next to the manual **Run Comparative Clustering** button!
-  - **Corpus Scope & Benchmark Comparison Charts (`Recharts`):**
-    - Scope selector (`All`, `Supreme Court`, `High Court`, `Combined`).
-    - Bar charts comparing **Silhouette Score** (higher is better), **Label Coverage %**, **Calinski-Harabasz**, and **Davies-Bouldin** (lower is better) across all 4 algorithms.
-    - **Pairwise ARI & NMI Agreement Chart:** Shows how much K-Means, GMM, LDA, and DBSCAN agree with each other on cluster assignments!
-  - **2D Interactive Cluster Projection (`ScatterChart`):**
-    - Fetches `GET /api/clustering/projection` and plots 2D SVD coordinates color-coded by dominant crime/cluster theme so you can visually inspect cluster separation and outliers.
-  - **Cluster Top-Terms Explorer:**
-    - Shows the top TF-IDF legal keywords defining each discovered cluster (e.g., `murder`, `ipc 302`, `sessions`, `witness`, `dacoity`, `cheating 420`).
+### `src/components/ClusteringLab.tsx` (~612 lines)
+Let's trace the data flow and every major panel inside `ClusteringLab.tsx`:
+
+1. **Parallel Data Boot (`loadRuns()`):**
+   - Fires `Promise.all([api.getClusteringRuns(), api.getAutoClusterStatus()])` on mount so both historical benchmark runs and the live PostgreSQL auto-cluster counter render together cleanly.
+   - Uses a memoized deduplicator (`scopedRuns` via `useMemo`) that filters `runs` by the active `scope` (`supreme_court` | `high_court` | `combined`) and keeps the **latest run per algorithm** (`kmeans`, `gmm`, `lda`, `dbscan`) so charts stay crisp even after multiple experiments!
+2. **Live Auto-Reclustering Status Banner:**
+   - Reads `autoStatus` (`AutoClusterStatus`) from `GET /api/clustering/status`:
+     - Displays the live counter (`0 / 50 new unique cases`), percentage progress bar (`0% → 100%`), lock status badge (`Idle` vs `Re-clustering Running...`), and `last_clustered_at` timestamp.
+     - Automatically detects `autoStatus.admin_key_required`: when `true` (like on our public Hugging Face Space), it renders a sleek **Admin Key** password input with a `<Lock />` icon right next to the manual runner!
+3. **Corpus Scope Switcher & Algorithm KPI Cards:**
+   - Lets you toggle between **Supreme Court (`27,483` cases)**, **High Court (`5,427` cases)**, and **Combined**.
+   - Color-codes every algorithm consistently across the entire page (`ALGO_COLORS`: K-Means Indigo `#6366f1`, GMM Emerald `#10b981`, LDA Amber `#f59e0b`, DBSCAN Rose `#f43f5e`).
+4. **Interactive `Recharts` Benchmark Charts:**
+   - **Silhouette Score & Label Coverage % BarChart:** Compare cluster separation and named crime-label coverage across algorithms at a glance.
+   - **Calinski-Harabasz & Davies-Bouldin Metrics:** Displays exact metric values with plain-English directional hints (`higher is better` vs `lower is better`) so non-ML reviewers understand the scores immediately!
+   - **Pairwise ARI & NMI Agreement Chart:** Visualizes Adjusted Rand Index and Normalized Mutual Information between algorithm pairs (e.g., `K-Means vs GMM`, `K-Means vs LDA`) to show cross-method consensus.
+5. **Interactive 2D Cluster Embedding Scatter Plot (`ScatterChart`):**
+   - Triggered automatically via a `useEffect` (with an `if (!cancelled)` race-condition guard!) whenever `scope`, `projAlgo`, or `expK` changes.
+   - Calls `api.getClusteringProjection({ corpus_scope: scope, algorithm: projAlgo, k: expK, max_cases: 260 })` and plots `(x, y)` coordinates colored by crime/cluster — hovering any dot reveals the actual case title, court, state, and cluster label!
+6. **Live Custom Experiment Runner:**
+   - Interactive controls for `expScope`, `expK` (number of clusters), `expMaxCases`, algorithm checkboxes, and optional `adminKey`.
+   - Clicking **Run Experiment** calls `api.runClustering(..., adminKey)`, shows a loading spinner, refreshes all benchmark charts & the live status bar upon completion, or displays a clear inline error if `403 Forbidden` (wrong/missing Admin Key).
 
 ---
 
 ## Real Issues We Hit (and How We Tackled Them!)
 
-### 1. Public Cloud Server Protection Without Breaking Local Research
-- **What went wrong:** Locally, clicking **"Run Comparative Clustering"** freely is awesome — but on a public Hugging Face Space, leaving a heavy 4-algorithm scikit-learn endpoint completely open lets anyone spam clicks and spike CPU!
-- **How we tackled it:** Wired `GET /api/clustering/status` to tell the UI whether `admin_key_required` is enabled. When running locally (`ADMIN_API_KEY` blank), the button runs with one click; on the live cloud deployment, the UI cleanly shows the optional Admin Key input and sends it via the `X-Admin-Key` header (returning a helpful message if invalid).
+### Bug 1: Stale Race Conditions When Rapidly Switching Scatter Plot Algorithms
+- **What went wrong:** If a user clicked `K-Means` → `LDA` → `DBSCAN` rapidly on the 2D scatter plot, an older slower API response could arrive *after* the newer one and overwrite the chart with the wrong algorithm!
+- **How we fixed it:** Added the `let cancelled = false` cleanup flag inside the `useEffect` hook (lines 75–95 of `ClusteringLab.tsx`) so any outdated in-flight response is cleanly ignored!
 
-### 2. Keeping Precomputed Research Benchmarks Clean Alongside Live Runs
-- **What went wrong:** During early automated tests, small 60-case and 250-case pytest runs accumulated in local SQLite alongside the real 27,483-case Supreme Court and 5,427-case High Court benchmarks.
-- **How we tackled it:** Filtered small `<500`-case test runs during cloud sync (`sync_to_cloud.py`) and grouped benchmark views cleanly by `corpus_scope` in `ClusteringLab.tsx`, keeping the SC vs HC thesis/research numbers front and center!
+### Bug 2: Preventing Public Visitors From Crashing Our Free Cloud CPU
+- **What went wrong:** Clicking **Run Experiment** triggers live TF-IDF + SVD + 4 scikit-learn models on the backend — awesome locally, risky if left completely open on the public internet!
+- **How we fixed it:** Wired `admin_key_required` from `GET /api/clustering/status` straight into the UI: locally (when `ADMIN_API_KEY` is blank) it runs in 1 click; on Vercel/Hugging Face it smoothly prompts for `X-Admin-Key`, while public PDF uploads still automatically feed the safe 50-case single-lock background re-clusterer!
+
+---
+
+## Try It Yourself!
+
+1. Open [https://legal-frontend-eta.vercel.app/](https://legal-frontend-eta.vercel.app/) and click the **Clustering Lab** tab.
+2. Toggle between **Supreme Court** (`27,483` cases) and **High Court** (`5,427` cases) to compare Silhouette, Coverage %, and Pairwise ARI/NMI!
+3. Switch the 2D Scatter Plot algorithm dropdown (`K-Means`, `GMM`, `LDA`, `DBSCAN`) and hover over dots to inspect individual Indian court judgments in embedding space!
