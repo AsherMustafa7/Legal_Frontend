@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { api, type FiltersMetadata } from './api/client'
 import IndiaCrimeMap from './components/IndiaCrimeMap'
+import ClusteringLab from './components/ClusteringLab'
 
 type TabId = 'map' | 'clustering' | 'extractor' | 'insights'
 
@@ -110,7 +111,8 @@ export default function App() {
       {/* Main Content */}
       <div className="flex-1">
         {activeTab === 'map' && <IndiaCrimeMap filtersMeta={filtersMeta} />}
-        {activeTab !== 'map' && (
+        {activeTab === 'clustering' && <ClusteringLab />}
+        {(activeTab === 'extractor' || activeTab === 'insights') && (
           <div className="p-12 text-center text-slate-400">
             Module coming in next feature branch…
           </div>
