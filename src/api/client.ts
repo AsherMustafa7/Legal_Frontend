@@ -1,0 +1,255 @@
+export interface HealthResponse {
+  status: string
+  app: string
+  version: string
+  total_cases: number
+  ollama_available?: boolean
+}
+
+export interface CrimeCategoryMeta {
+  slug: string
+  label: string
+  color: string
+  count: number
+}
+
+export interface FiltersMetadata {
+  total_cases: number
+  geocoded_cases: number
+  court_levels: { name: string; count: number }[]
+  top_courts: { name: string; count: number }[]
+  states: { name: string; count: number }[]
+  crime_categories: CrimeCategoryMeta[]
+  year_range: { min: number; max: number }
+  ollama_available: boolean
+  spacy_available: boolean
+}
+
+export interface MapCasePoint {
+  id: number
+  case_title: string
+  court_level: string
+  court_name: string | null
+  judgment_year: number | null
+  judgment_date: string | null
+  state: string | null
+  district: string | null
+  city: string | null
+  latitude: number
+  longitude: number
+  geo_precision: string
+  primary_crime_label: string
+  primary_crime_display: string
+  color: string
+  crime_labels: string[]
+  ipc_sections: string[]
+}
+
+export interface MapCasesResponse {
+  total_matching: number
+  returned: number
+  points: MapCasePoint[]
+}
+
+export interface StateChoroplethRow {
+  state: string
+  total_cases: number
+  dominant_crime: string
+  dominant_crime_display: string
+  dominant_crime_color: string
+  dominant_crime_count: number
+  supreme_court_count: number
+  high_court_count: number
+  top_crimes: { slug: string; label: string; color: string; count: number }[]
+}
+
+export interface CaseDetail {
+  id: number
+  file_name: string
+  source_corpus: string
+  court_level: string
+  court_name: string | null
+  case_title: string | null
+  petitioner: string | null
+  respondent: string | null
+  judgment_date: string | null
+  judgment_year: number | null
+  state: string | null
+  district: string | null
+  city: string | null
+  location_raw: string | null
+  location_confidence: number
+  location_method: string | null
+  location_context: string | null
+  latitude: number | null
+  longitude: number | null
+  geo_precision: string
+  primary_crime_label: string
+  primary_crime_display: string
+  color: string
+  crime_labels: string[]
+  ipc_sections: string[]
+  acts: string[]
+  keywords: string[]
+  entities: { persons?: string[]; gpes?: string[] }
+  extraction_tiers: string[]
+  summary: string | null
+}
+
+export interface ClusteringRunDTO {
+  id: number
+  corpus_scope: string
+  algorithm: string
+  num_cases: number
+  num_clusters: number
+  silhouette_score: number | null
+  calinski_harabasz: number | null
+  davies_bouldin: number | null
+  label_coverage_pct: number | null
+  label_distribution: Record<string, number>
+  pairwise_metrics: Record<string, { ari: number | null; nmi: number | null }>
+  top_terms: Record<string, string[]>
+  notes: string | null
+  created_at: string
+}
+
+export interface RegionalInsightsResponse {
+  total_cases: number
+  supreme_court_cases: number
+  high_court_cases: number
+  states_covered: number
+  top_states: StateChoroplethRow[]
+  top_crimes: CrimeCategoryMeta[]
+  top_ipc_sections: { section: string; count: number }[]
+  yearly_trend: { year: number; total: number; supreme_court: number; high_court: number }[]
+  policy_recommendations: {
+    state: string
+    dominant_crime: string
+    dominant_crime_display: string
+    share_pct: number
+    case_count: number
+    top_ipc: string[]
+    insight: string
+  }[]
+}
+
+export interface ExtractionResult {
+  saved_case_id: number | null
+  file_name: string
+  court_level: string
+  court_name: string
+  court_jurisdiction_states: string[]
+  case_title: string | null
+  petitioner: string | null
+  respondent: string | null
+  judgment_date: string | null
+  judgment_year: number | null
+  location: {
+    raw: string | null
+    state: string | null
+    district: string | null
+    city: string | null
+    latitude: number | null
+    longitude: number | null
+    geo_precision: string
+    confidence: number
+    method: string
+    context: string | null
+  }
+  primary_crime_label: string
+  primary_crime_display: string
+  color: string
+  crime_labels: string[]
+  ipc_sections: string[]
+  acts: string[]
+  keywords: string[]
+  entities: { persons: string[]; gpes: string[] }
+  extraction_tiers: string[]
+  ollama_used: boolean
+  summary: string
+}
+
+export const API_BASE_URL =
+  (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ||
+  'http://localhost:8000'
+
+async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE_URL}${path}`, init)
+  if (!res.ok) {
+    const text = await res.text()
+    throw new Error(`API ${res.status}: ${text || res.statusText}`)
+  }
+  return res.json() as Promise<T>
+}
+
+export const api = {
+  health: () => fetchJson<HealthResponse>('/api/health'),
+  getFiltersMetadata: () => fetchJson<FiltersMetadata>('/api/analytics/filters'),
+  getIndiaGeoJson: () => fetchJson<GeoJSON.FeatureCollection>('/api/map/geojson'),
+  getMapCases: (params: Record<string, string | number | string[] | undefined>) => {
+    const sp = new URLSearchParams()
+    Object.entries(params).forEach(([k, v]) => {
+      if (v === undefined || v === '' || v === 'all') return
+      if (Array.isArray(v)) {
+        v.forEach((item) => sp.append(k, item))
+      } else {
+        sp.set(k, String(v))
+      }
+    })
+    return fetchJson<MapCasesResponse>(`/api/map/cases?${sp.toString()}`)
+  },
+  getStateChoropleth: (params: Record<string, string | number | string[] | undefined>) => {
+    const sp = new URLSearchParams()
+    Object.entries(params).forEach(([k, v]) => {
+      if (v === undefined || v === '' || v === 'all') return
+      if (Array.isArray(v)) {
+        v.forEach((item) => sp.append(k, item))
+      } else {
+        sp.set(k, String(v))
+      }
+    })
+    return fetchJson<{ states: StateChoroplethRow[] }>(`/api/map/choropleth?${sp.toString()}`)
+  },
+  getCaseDetail: (id: number) => fetchJson<CaseDetail>(`/api/cases/${id}`),
+  getRegionalInsights: (courtLevel?: string, state?: string) => {
+    const sp = new URLSearchParams()
+    if (courtLevel && courtLevel !== 'all') sp.set('court_level', courtLevel)
+    if (state && state !== 'all') sp.set('state', state)
+    return fetchJson<RegionalInsightsResponse>(`/api/analytics/insights?${sp.toString()}`)
+  },
+  getClusteringRuns: (corpusScope?: string) => {
+    const sp = new URLSearchParams()
+    if (corpusScope && corpusScope !== 'all') sp.set('corpus_scope', corpusScope)
+    return fetchJson<{ runs: ClusteringRunDTO[] }>(`/api/clustering/runs?${sp.toString()}`)
+  },
+  runClusteringExperiment: (payload: {
+    corpus_scope: string
+    algorithms: string[]
+    k: number
+    max_cases: number
+  }) =>
+    fetchJson<{ runs: ClusteringRunDTO[]; pairwise: Record<string, { ari: number | null; nmi: number | null }> }>(
+      '/api/clustering/run',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+    ),
+  extractText: (payload: { text: string; file_name?: string; use_ollama?: boolean; save_to_db?: boolean }) =>
+    fetchJson<ExtractionResult>('/api/extract/text', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  extractPdf: async (file: File, useOllama: boolean, saveToDb: boolean) => {
+    const form = new FormData()
+    form.append('file', file)
+    form.append('use_ollama', String(useOllama))
+    form.append('save_to_db', String(saveToDb))
+    return fetchJson<ExtractionResult>('/api/extract/pdf', {
+      method: 'POST',
+      body: form,
+    })
+  },
+}
